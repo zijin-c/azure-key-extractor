@@ -42,6 +42,11 @@
       <div class="scroll"><table><thead><tr><th>产品</th><th>新增 Key</th><th>占比</th></tr></thead><tbody id="types"><tr><td class="empty" colspan="3">正在加载…</td></tr></tbody></table></div>
     </section>
   </div>
+  <section class="panel" aria-labelledby="backups-title">
+    <div class="panel-head"><div><h2 id="backups-title">提取数据备份 · 最近三次</h2><p class="subtitle">每次有结果的任务保留一份，包含所有批次的成功与失败记录。用户清空或删除历史不影响备份；新增第四份时自动淘汰最旧的一份。</p><p class="subtitle">运行中逐个账号保存。删除备份后无法恢复，正在运行的这次任务也不会重新生成备份。</p></div><div class="actions"><button id="backups-refresh" type="button">刷新备份</button><button id="backups-delete" type="button" disabled>删除选中备份</button></div></div>
+    <div id="backups-status" class="status" role="status" aria-live="polite"></div>
+    <div class="scroll"><table><thead><tr><th><input id="backups-all" type="checkbox" aria-label="选择全部备份"></th><th>任务开始时间</th><th>最近保存</th><th>状态</th><th>总账号</th><th>成功</th><th>失败</th><th>文件</th></tr></thead><tbody id="backups"><tr><td class="empty" colspan="8">正在加载…</td></tr></tbody></table></div>
+  </section>
 </main>
 <script>
 const TARGET_USER_ID={{ target_user.id | tojson }};
@@ -95,6 +100,49 @@ async function loadDetails(){
   }catch(error){if(sequence!==requestSequence)return;$('status').textContent=error.message;$('status').classList.add('error');$('range-label').textContent='查询失败';empty('periods',4,'暂时无法加载，请重试');empty('types',3,'暂时无法加载');}
   finally{if(sequence===requestSequence)$('refresh').disabled=false;}
 }
+let backupsLoading=false;
+function updateBackupSelection(){
+  const boxes=[...document.querySelectorAll('#backups input[type=checkbox]')];
+  const selected=boxes.filter(box=>box.checked).length;
+  $('backups-delete').disabled=backupsLoading||!selected;
+  $('backups-all').checked=!!boxes.length&&selected===boxes.length;
+  $('backups-all').indeterminate=selected>0&&selected<boxes.length;
+  $('backups-all').disabled=backupsLoading||!boxes.length;
+}
+async function loadBackups(){
+  if(backupsLoading)return;
+  backupsLoading=true;$('backups-refresh').disabled=true;updateBackupSelection();
+  $('backups-status').classList.remove('error');$('backups-status').textContent='正在加载备份…';
+  try{
+    const response=await fetch(`/api/admin/users/${TARGET_USER_ID}/backups`,{cache:'no-store'}),data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||'加载备份失败');
+    $('backups').replaceChildren();
+    const names={running:'运行中',batch_restarting:'恢复中',completed:'已完成',all_done_restarting:'已完成',failed:'异常结束',stopped:'已停止'};
+    for(const backup of data.backups){
+      const row=document.createElement('tr'),box=document.createElement('input');box.type='checkbox';box.value=backup.id;box.setAttribute('aria-label',`选择 ${backup.created_at} 的备份`);box.addEventListener('change',updateBackupSelection);cell(row,'').append(box);
+      cell(row,backup.created_at);cell(row,backup.updated_at);cell(row,names[backup.status]||backup.status);
+      cell(row,number(backup.total));cell(row,number(backup.succeeded));cell(row,number(backup.failed));
+      const link=document.createElement('a');link.href=`/api/admin/users/${TARGET_USER_ID}/backups/${encodeURIComponent(backup.id)}/download`;link.textContent='下载表格';cell(row,'').append(link);$('backups').append(row);
+    }
+    if(!data.backups.length)empty('backups',8,'暂无备份。启用后有提取结果的任务会自动保存。');
+    $('backups-status').textContent=`已保留 ${data.backups.length} / ${data.limit} 份备份（不受上方日期筛选影响）`;
+  }catch(error){empty('backups',8,'备份加载失败，请刷新重试');$('backups-status').textContent=error.message;$('backups-status').classList.add('error');}
+  finally{backupsLoading=false;$('backups-refresh').disabled=false;updateBackupSelection();}
+}
+$('backups-all').addEventListener('change',()=>{document.querySelectorAll('#backups input[type=checkbox]').forEach(box=>box.checked=$('backups-all').checked);updateBackupSelection();});
+$('backups-refresh').addEventListener('click',loadBackups);
+$('backups-delete').addEventListener('click',async()=>{
+  const ids=[...document.querySelectorAll('#backups input:checked')].map(box=>box.value);
+  if(!ids.length||!confirm(`确定永久删除选中的 ${ids.length} 份后台备份？用户历史不受影响。正在运行的任务也不会重新生成已删除的备份。`))return;
+  backupsLoading=true;$('backups-refresh').disabled=true;updateBackupSelection();
+  try{
+    const response=await fetch(`/api/admin/users/${TARGET_USER_ID}/backups/delete`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})}),data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||'删除失败');
+  }catch(error){$('backups-status').textContent=error.message;$('backups-status').classList.add('error');return;}
+  finally{backupsLoading=false;$('backups-refresh').disabled=false;updateBackupSelection();}
+  await loadBackups();
+});
+loadBackups();
 $('filters').addEventListener('submit',event=>{event.preventDefault();loadDetails();});
 $('refresh').addEventListener('click',loadDetails);
 document.querySelectorAll('[data-days]').forEach(button=>button.addEventListener('click',()=>{setPreset(button.dataset.days);loadDetails();}));

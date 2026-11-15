@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as temp,patch.object(auth,'DB_PATH',str(Path(
 client=compatibility.app.test_client()
 response=client.get('/login')
 assert response.status_code==200
-assert response.headers['X-Azure-Key-Version']=='2026.11.10-entrypoint-fix'
+assert response.headers['X-Azure-Key-Version']=='2026.11.15-admin-backups'
 assert response.headers['X-Azure-Key-Task-Isolation']=='per-user'
 response=client.get('/api/status')
 assert response.status_code==401

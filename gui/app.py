@@ -3,6 +3,8 @@ Azure Key 提取工具 - Web GUI 后端
 Flask + SSE 实时日志 + 用户认证
 """
 import asyncio
+import io
+import tempfile
 import json
 import os
 import queue
@@ -24,7 +26,8 @@ from flask import Flask, Response, abort, g, jsonify, render_template, request, 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 from modules.pipeline import Account, KeyResult, run_pipeline
-from modules.batch_manager import BatchManager
+from modules.batch_manager import BatchManager, _result_to_dict, _dict_to_result
+from gui import task_backups
 from modules.excel_export import export_to_excel, PRODUCT_COLUMNS, PRODUCT_SHORT
 from utils.xray_proxy import XrayProxyChain
 from utils.process_manager import BrowserProcessManager, release_system_memory
@@ -73,6 +76,10 @@ def _startup_check_batch():
             sid = task_info["sid"]
             with task_scope(user_id):
                 status = task_info.get("status")
+                try:
+                    task_backups.save_task(task_info)
+                except Exception:
+                    app.logger.exception("恢复用户提取备份失败")
                 if status in ("running", "batch_restarting"):
                     with _task_start_lock:
                         s = _get_sess(sid)
@@ -90,6 +97,10 @@ def _startup_check_batch():
                 elif status == "all_done_restarting":
                     _get_sess(sid).results = BatchManager.get_all_results()
                     BatchManager.mark_all_done(restarting=False)
+                    try:
+                        task_backups.finish_task(task_info, "completed")
+                    except Exception:
+                        app.logger.exception("更新已完成任务的备份状态失败")
                     _push_log(sid, "✅ 上次任务已完成，结果已恢复")
 
     except Exception as e:
@@ -402,6 +413,45 @@ def admin_user_details(user_id):
     if details is None:
         return jsonify({"ok": False, "error": "用户不存在或没有保留的统计"}), 404
     return jsonify({"ok": True, **details})
+
+
+@app.route("/api/admin/users/<int:user_id>/backups")
+@admin_required
+def admin_user_backups(user_id):
+    return jsonify({"ok": True, "limit": task_backups.LIMIT,
+                    "backups": task_backups.list_backups(user_id)})
+
+
+@app.route("/api/admin/users/<int:user_id>/backups/<backup_id>/download")
+@admin_required
+def admin_download_backup(user_id, backup_id):
+    document = task_backups.read_backup(user_id, backup_id)
+    if document is None:
+        abort(404)
+    results = [_dict_to_result(row) for row in document["results"]]
+    # Read the complete snapshot before releasing the store lock; concurrent
+    # deletion/retention cannot truncate a download that has already started.
+    with tempfile.TemporaryDirectory(prefix="azure-backup-export-") as directory:
+        path = export_to_excel(results, f"user_{user_id}_{backup_id}.xlsx", output_dir=directory)
+        with open(path, "rb") as stream:
+            content = io.BytesIO(stream.read())
+        filename = os.path.basename(path)
+    return send_file(content, as_attachment=True, download_name=filename,
+                     mimetype="text/csv; charset=utf-8" if filename.endswith(".csv") else
+                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.route("/api/admin/users/<int:user_id>/backups/delete", methods=["POST"])
+@admin_required
+def admin_delete_backups(user_id):
+    data = request.get_json(silent=True)
+    try:
+        count = task_backups.delete_backups(user_id, data.get("ids") if isinstance(data, dict) else None)
+    except ValueError as error:
+        return jsonify({"ok": False, "error": str(error)}), 400
+    except LookupError as error:
+        return jsonify({"ok": False, "error": str(error)}), 404
+    return jsonify({"ok": True, "deleted": count})
 
 
 @app.route("/admin/users")
@@ -1042,6 +1092,13 @@ def _run_batch_worker_impl(sid: str):
     user_id = task.get("user_id")
     concurrency = int(task.get("concurrency", 3))
     mode = task.get("mode", "azure_student")
+    backup_task = dict(task)  # Stable identity survives stop_task() deleting the queue.
+    backup_task["completed_results"] = list(task.get("completed_results", []))
+    try:
+        task_backups.save_task(backup_task)
+    except Exception:
+        app.logger.exception("恢复提取备份失败")
+        pl("⚠️ 后台备份暂时无法保存，请管理员检查磁盘与服务日志")
 
     _proxy_label = (
         f"VLESS链式" if vless_proxy else ('代理池模式' if proxy else '直连')
@@ -1088,6 +1145,12 @@ def _run_batch_worker_impl(sid: str):
                     if result is not None:
                         s.results.append(result)
                         BatchManager.record_account_result(result)
+                        backup_task["completed_results"].append(_result_to_dict(result))
+                        try:
+                            task_backups.save_task(backup_task)
+                        except Exception:
+                            app.logger.exception("用户提取备份保存失败")
+                            pl("⚠️ 后台备份保存失败，请管理员检查磁盘与服务日志")
                         # 持久化到数据库
                         if user_id:
                             try:
@@ -1187,6 +1250,14 @@ def _run_batch_worker_impl(sid: str):
             finally:
                 loop.close()
     finally:
+        final_task = BatchManager.get_active_task()
+        status = final_task.get("status", "failed") if final_task else "stopped"
+        try:
+            task_backups.save_task(backup_task)
+            task_backups.finish_task(backup_task, status)
+        except Exception:
+            app.logger.exception("提取备份状态保存失败")
+            pl("⚠️ 后台备份状态更新失败，请管理员检查服务日志")
         s.running = False
         try:
             killed = BrowserProcessManager.cleanup_all()

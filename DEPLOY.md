@@ -24,7 +24,7 @@ systemctl show azure-key -p WorkingDirectory -p ExecStart -p MainPID --no-pager
 curl -fsSI --max-time 5 http://127.0.0.1:5010/login | grep -Ei '^X-Azure-Key-'
 ```
 
-本版本响应头应包含 `X-Azure-Key-Version: 2026.11.10-entrypoint-fix` 和 `X-Azure-Key-Task-Isolation: per-user`。响应头来自运行中的 Python 进程，可以区别磁盘代码已更新但服务未重启的情况。若没有对应标识，请核对实际监听 5010 端口的进程、Systemd 的目录和启动命令，以及反向代理是否指向这台服务。
+本版本响应头应包含 `X-Azure-Key-Version: 2026.11.15-admin-backups` 和 `X-Azure-Key-Task-Isolation: per-user`。响应头来自运行中的 Python 进程，可以区别磁盘代码已更新但服务未重启的情况。若没有对应标识，请核对实际监听 5010 端口的进程、Systemd 的目录和启动命令，以及反向代理是否指向这台服务。
 
 `python run_gui.py`、`python app.py` 和 WSGI 的 `app:app` 均指向同一份 `gui.app` 后端；VPS 目录原先独立的旧版 `app.py` 已移除，避免绕过用户隔离。服务仍按现有单进程多线程方式运行，不要用多个 WSGI worker 同时管理同一套内存任务状态。
 
@@ -44,6 +44,14 @@ cd /opt/azure-key-extractor && git pull --ff-only && bash setup_swap.sh
 - 创建前检查磁盘剩余空间，并要求分配后至少保留 2 GiB。无 Swap 的服务器需约 10 GiB 空闲磁盘用于此步骤，另留应用和浏览器空间。Swap 是磁盘交换空间，不能替代实际内存或作为提高并发的保证。
 - 支持 ext2/3/4、XFS；Btrfs 会在写入前设置 NOCOW，仍需满足其单设备等 [官方 Swap 文件约束](https://btrfs.readthedocs.io/en/latest/Swapfile.html)。不支持的文件系统、VPS 禁止 `swapon`、写入或格式化失败会中止并提示，未启用的新文件会删除，原有 Swap 不受影响。
 - 脚本使用 [Linux Swap 启用及 fstab 配置方式](https://man7.org/linux/man-pages/man8/swapon.8.html)，不会执行 `swapoff` 或调整系统 swappiness。需要 root，独立运行需系统已有 `util-linux` 和 `coreutils`，Btrfs 另需 `e2fsprogs` 的 `chattr`；一键安装会安装这些工具。
+
+## 用户提取文件备份（最近三次）
+
+- 管理后台点击用户名，在详情页底部的「提取数据备份 · 最近三次」查看、下载表格或勾选删除。仅管理员能列出、下载和删除备份，普通用户不能访问这些接口。
+- 每用户最近三个有结果的完整任务各留一份，包含所有批次的成功、失败、时间、账号密码、TOTP 和各产品 Key。第四次任务首次产生结果时，自动删除最旧一份；空任务不占名额。正在运行的任务会逐个账号保存，停止或异常结束保留已产生的数据。
+- 用户清空历史或选择删除历史，都不会影响后台备份。管理员可选择删除一份或多份；删除运行中的备份后，本次任务的后续回调和重启恢复不会把它重新生成。
+- 备份文件与索引位于 `data/admin_backups/`，用户之间独立存放，最多各三份数据文件。索引保留不含账号明文的小型删除标记，防止已删除或淘汰的任务恢复后重新生成。服务器搬迁时应连同整个 `data/` 目录迁移；这些文件包含提取明文，不应公开提供目录访问。
+- 本功能从更新后开始留存。升级时仍存在于任务队列的结果会补存一份；旧版本已删除的数据无法恢复。累计统计不受备份淘汰或删除影响。
 
 ## 管理后台与累计统计
 

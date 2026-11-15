@@ -41,18 +41,19 @@ PRODUCT_SHORT = {
 }
 
 
-def export_to_excel(results, filename: str | None = None) -> str:
+def export_to_excel(results, filename: str | None = None, *, output_dir=None) -> str:
     """
     将结果导出为 Excel 文件。
     返回文件路径。
     """
-    os.makedirs(_RESULTS_DIR, exist_ok=True)
+    output_dir = _RESULTS_DIR if output_dir is None else os.fspath(output_dir)
+    os.makedirs(output_dir, exist_ok=True)
 
     if not filename:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"azure_keys_{ts}.xlsx"
 
-    fpath = os.path.join(_RESULTS_DIR, filename)
+    fpath = os.path.join(output_dir, filename)
 
     if not _OPENPYXL_OK:
         # 降级为 CSV

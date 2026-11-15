@@ -13,6 +13,7 @@ import logging
 import subprocess
 import tempfile
 import threading
+import uuid
 from functools import wraps
 from datetime import datetime
 from typing import Optional, Tuple, List, Dict, Any
@@ -194,7 +195,7 @@ class BatchManager:
             total_batches = 1
 
         task_data = {
-            "task_id": sid,
+            "task_id": uuid.uuid4().hex,
             "sid": sid,
             "user_id": user_id,
             "headless": headless,
