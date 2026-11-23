@@ -23,21 +23,27 @@ PRODUCT_COLUMNS = [
     "Visio Professional 2021",
     "Project Professional 2021 - DVD",
     "Project Professional 2019",
-    "Windows Server 2022 Standard (updated July 2023)",
     "Windows Server 2025 Standard",
+    "Windows Server 2022 Standard (updated July 2023)",
     "Windows Server 2019 Standard (updated Mar 2023)",
+    "Windows Server 2025 Datacenter",
+    "Windows Server 2022 Datacenter",
+    "Windows Server 2019 Datacenter",
     "Windows 11 Education, version 25H2",
 ]
 
-# 列标题简称（Excel 列宽友好）
+# 列标题简称（UI 2 列卡片 & Excel 列宽友好）
 PRODUCT_SHORT = {
     "Visio Professional 2021":                          "Visio 2021",
     "Project Professional 2021 - DVD":                  "Project 2021",
     "Project Professional 2019":                        "Project 2019",
-    "Windows Server 2022 Standard (updated July 2023)": "WinSrv 2022",
-    "Windows Server 2025 Standard":                     "WinSrv 2025",
-    "Windows Server 2019 Standard (updated Mar 2023)":  "WinSrv 2019",
-    "Windows 11 Education, version 25H2":               "Win11 Edu 25H2",
+    "Windows Server 2025 Standard":                     "Srv 2025 Std",
+    "Windows Server 2022 Standard (updated July 2023)": "Srv 2022 Std",
+    "Windows Server 2019 Standard (updated Mar 2023)":  "Srv 2019 Std",
+    "Windows Server 2025 Datacenter":                   "Srv 2025 DC",
+    "Windows Server 2022 Datacenter":                   "Srv 2022 DC",
+    "Windows Server 2019 Datacenter":                   "Srv 2019 DC",
+    "Windows 11 Education, version 25H2":               "Win11 25H2",
 }
 
 

@@ -206,12 +206,13 @@ class DynamicProxyBridge:
             self._pwd = None
             return
 
+        from urllib.parse import unquote
         p = urlparse(proxy_str)
         self._scheme = (p.scheme or "http").lower()
         self._host = p.hostname
         self._port = p.port or (1080 if "socks" in self._scheme else 80)
-        self._user = p.username
-        self._pwd = p.password
+        self._user = unquote(p.username) if p.username else None
+        self._pwd = unquote(p.password) if p.password else None
 
     def switch_upstream(self, new_proxy: str | None):
         """热切换上游代理并主动断开旧连接。"""

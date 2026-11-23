@@ -38,12 +38,13 @@ def parse_vless_url(url: str) -> dict:
 
 
 def parse_socks5_url(url: str) -> dict:
+    from urllib.parse import unquote
     p = urlparse(url)
     return {
         "host": p.hostname or "",
         "port": int(p.port or 1080),
-        "user": p.username or "",
-        "pass": p.password or "",
+        "user": unquote(p.username) if p.username else "",
+        "pass": unquote(p.password) if p.password else "",
     }
 
 

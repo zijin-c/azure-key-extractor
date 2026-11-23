@@ -41,81 +41,88 @@ from utils.traffic_diagnostics import HttpSizeDiagnostics, safe_traffic_url
 
 log = logging.getLogger(__name__)
 
-# 真实主流桌面屏幕分辨率与几何参数池（宽度, 高度, 任务栏占用高度, 设备像素比）
+# 真实主流桌面屏幕分辨率与几何参数池（宽度, 高度, 任务栏占用高度, 设备像素比, 权重）
+# 参考 BrowserForge / StatCounter 桌面分辨率真实分布，兼容 Win10 (40px) 与 Win11 (48px) 任务栏
 _SCREEN_RESOLUTIONS = [
-    {"width": 1920, "height": 1080, "avail_height": 1040, "dpr": 1.0},
-    {"width": 1920, "height": 1080, "avail_height": 1032, "dpr": 1.25},
-    {"width": 1536, "height": 864,  "avail_height": 824,  "dpr": 1.25},
-    {"width": 1440, "height": 900,  "avail_height": 860,  "dpr": 1.0},
-    {"width": 1366, "height": 768,  "avail_height": 728,  "dpr": 1.0},
-    {"width": 1600, "height": 900,  "avail_height": 860,  "dpr": 1.0},
-    {"width": 1680, "height": 1050, "avail_height": 1010, "dpr": 1.0},
-    {"width": 2560, "height": 1440, "avail_height": 1392, "dpr": 1.25},
-    {"width": 2560, "height": 1440, "avail_height": 1392, "dpr": 1.5},
-    {"width": 1920, "height": 1200, "avail_height": 1160, "dpr": 1.0},
-    {"width": 2160, "height": 1440, "avail_height": 1400, "dpr": 1.5},
-    {"width": 2240, "height": 1400, "avail_height": 1352, "dpr": 1.5},
-    {"width": 2560, "height": 1600, "avail_height": 1552, "dpr": 1.5},
-    {"width": 2880, "height": 1800, "avail_height": 1752, "dpr": 2.0},
-    {"width": 3840, "height": 2160, "avail_height": 2112, "dpr": 1.75},
-    {"width": 3840, "height": 2160, "avail_height": 2112, "dpr": 2.0},
+    {"width": 1920, "height": 1080, "avail_height": 1040, "dpr": 1.0,  "weight": 22},
+    {"width": 1920, "height": 1080, "avail_height": 1032, "dpr": 1.0,  "weight": 18},
+    {"width": 1920, "height": 1080, "avail_height": 1032, "dpr": 1.25, "weight": 10},
+    {"width": 1536, "height": 864,  "avail_height": 816,  "dpr": 1.25, "weight": 10},
+    {"width": 1536, "height": 864,  "avail_height": 824,  "dpr": 1.25, "weight": 6},
+    {"width": 1366, "height": 768,  "avail_height": 728,  "dpr": 1.0,  "weight": 8},
+    {"width": 1440, "height": 900,  "avail_height": 860,  "dpr": 1.0,  "weight": 5},
+    {"width": 1600, "height": 900,  "avail_height": 860,  "dpr": 1.0,  "weight": 4},
+    {"width": 1280, "height": 720,  "avail_height": 680,  "dpr": 1.0,  "weight": 3},
+    {"width": 1680, "height": 1050, "avail_height": 1010, "dpr": 1.0,  "weight": 3},
+    {"width": 2560, "height": 1440, "avail_height": 1392, "dpr": 1.0,  "weight": 8},
+    {"width": 2560, "height": 1440, "avail_height": 1392, "dpr": 1.25, "weight": 6},
+    {"width": 2560, "height": 1440, "avail_height": 1392, "dpr": 1.5,  "weight": 4},
+    {"width": 1920, "height": 1200, "avail_height": 1152, "dpr": 1.0,  "weight": 3},
+    {"width": 2560, "height": 1600, "avail_height": 1552, "dpr": 1.5,  "weight": 4},
+    {"width": 2880, "height": 1800, "avail_height": 1752, "dpr": 2.0,  "weight": 2},
+    {"width": 3440, "height": 1440, "avail_height": 1392, "dpr": 1.0,  "weight": 2},
+    {"width": 3840, "height": 2160, "avail_height": 2112, "dpr": 1.5,  "weight": 3},
+    {"width": 3840, "height": 2160, "avail_height": 2112, "dpr": 1.75, "weight": 2},
+    {"width": 3840, "height": 2160, "avail_height": 2112, "dpr": 2.0,  "weight": 2},
 ]
 
-# 真实消费级独立/集成显卡配置池（彻底替换暴露在 VPS 上的 Google SwiftShader / Mesa）
+# 真实消费级独立/集成显卡配置池（2025-2026 主流桌面与笔记本 GPU，含真实 Chromium D3D11 PCI Device ID）
 _GPU_PROFILES = [
+    # NVIDIA GeForce RTX 50 系列
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 (0x00002B85) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5080 (0x00002C02) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 Ti (0x00002D04) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
     # NVIDIA GeForce RTX 40 系列
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Super Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER (0x00002702) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 (0x00002704) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti SUPER (0x00002705) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Ti (0x00002782) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 SUPER (0x00002783) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 (0x00002786) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti (0x00002803) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
     # NVIDIA GeForce RTX 30 系列
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    # NVIDIA GeForce RTX 20 / GTX 系列
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2080 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2070 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 Ti Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    # Intel Iris Xe / UHD / Arc 系列
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A750 Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 770 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 750 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 730 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    # AMD Radeon RX 系列
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 7900 XTX Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 7700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 6650 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 6600 XT Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon(TM) 780M Direct3D11 vs_5_0 ps_5_0, D3D11)"},
-    {"vendor": "Google Inc. (ATI Technologies Inc.)", "renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 (0x00002204) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 (0x00002206) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Ti (0x00002486) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 (0x00002507) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    # NVIDIA GeForce RTX 20 / GTX 16 系列
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 (0x00001F08) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (NVIDIA)", "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001F82) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    # Intel Arc / Core Ultra / Iris Xe / UHD 系列
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) B580 Graphics (0x0000E20B) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A770 Graphics (0x000056A0) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) A750 Graphics (0x000056A1) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Arc(TM) 140V GPU (0x000064A0) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Graphics (0x00007D55) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 730 (0x00004682) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (Intel)", "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 (0x00003E92) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    # AMD Radeon RX 9000 / 7000 / 6000 / RDNA 3.5 系列
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 9070 XT (0x00007550) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 7900 XTX (0x0000744C) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 7800 XT (0x0000747E) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 7700 XT (0x0000747E) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 7600 (0x00007480) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 6700 XT (0x000073DF) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon 890M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon(TM) 780M (0x000015BF) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
+    {"vendor": "Google Inc. (AMD)", "renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)"},
 ]
 
-# 真实北美/全球常用 IANA 标准时区
+# 真实全球主流 IANA 标准时区（北美 / 欧洲 / 亚太）
 _TIMEZONES = [
     "America/New_York", "America/Detroit",
     "America/Chicago", "America/Denver",
@@ -123,9 +130,11 @@ _TIMEZONES = [
     "America/Indiana/Indianapolis", "America/Toronto",
     "America/Vancouver", "Europe/London",
     "Europe/Berlin", "Europe/Paris", "Europe/Amsterdam",
+    "Asia/Tokyo", "Asia/Seoul", "Asia/Singapore",
+    "Australia/Sydney", "Australia/Melbourne",
 ]
 
-# 美式/英联邦标准英语语言偏好
+# 美式/英联邦/主流语言偏好
 _LOCALES = [
     ("en-US", ["en-US", "en"]),
     ("en-US", ["en-US", "en", "es"]),
@@ -133,30 +142,36 @@ _LOCALES = [
     ("en-US", ["en-US", "en-CA", "en"]),
     ("en-GB", ["en-GB", "en-US", "en"]),
     ("en-CA", ["en-CA", "en-US", "en"]),
+    ("en-AU", ["en-AU", "en-GB", "en-US", "en"]),
 ]
 
-_PLATFORM_VERSIONS = ["10.0.19045", "10.0.22000", "10.0.22621", "10.0.22631", "10.0.26100"]
+# Chromium Client Hints `platformVersion` 真实值：
+# Win10 = "10.0.0", Win11 21H2 = "14.0.0", Win11 22H2/23H2 = "15.0.0", Win11 24H2/25H2 = "19.0.0"
+_PLATFORM_VERSIONS = ["10.0.0", "14.0.0", "15.0.0", "15.0.0", "19.0.0", "19.0.0"]
 
 # ── GPU 对应的真实 WebGL 参数一致性矩阵（消除跨 GPU 参数碰撞） ──
 # key: renderer 子串匹配关键词 → (MAX_TEXTURE_SIZE, MAX_VIEWPORT_DIMS, MAX_RENDERBUFFER_SIZE,
 #   MAX_VERTEX_ATTRIBS, MAX_VARYING_VECTORS, MAX_VERTEX_UNIFORM_VECTORS, MAX_FRAGMENT_UNIFORM_VECTORS,
 #   MAX_VERTEX_TEXTURE_IMAGE_UNITS, MAX_TEXTURE_IMAGE_UNITS, MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-#   ALIASED_LINE_WIDTH_RANGE_MAX, MAX_CUBE_MAP_TEXTURE_SIZE)
+#   ALIASED_LINE_WIDTH_RANGE_MAX, MAX_CUBE_MAP_TEXTURE_SIZE, MAX_SAMPLES)
 _GPU_GL_PARAMS = {
-    "RTX 40":   (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768),
-    "RTX 30":   (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768),
-    "RTX 20":   (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768),
-    "GTX 16":   (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768),
-    "Arc":      (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384),
-    "Iris":     (16384, 16384, 16384, 16, 31, 4096, 1024, 32, 32, 80, 1.0, 16384),
-    "UHD":      (16384, 16384, 16384, 16, 31, 4096, 1024, 32, 32, 80, 1.0, 16384),
-    "Radeon RX 7": (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384),
-    "Radeon RX 6": (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384),
-    "Radeon":   (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384),
+    "RTX 50":      (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768, 8),
+    "RTX 40":      (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768, 8),
+    "RTX 30":      (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768, 8),
+    "RTX 20":      (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768, 8),
+    "GTX 16":      (32768, 32768, 32768, 16, 32, 4096, 1024, 32, 32, 96, 1.0, 32768, 8),
+    "Arc":         (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 8),
+    "Intel(R) Graphics": (16384, 16384, 16384, 16, 31, 4096, 1024, 32, 32, 80, 1.0, 16384, 4),
+    "Iris":        (16384, 16384, 16384, 16, 31, 4096, 1024, 32, 32, 80, 1.0, 16384, 4),
+    "UHD":         (16384, 16384, 16384, 16, 31, 4096, 1024, 32, 32, 80, 1.0, 16384, 4),
+    "Radeon RX 9": (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 8),
+    "Radeon RX 7": (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 8),
+    "Radeon RX 6": (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 8),
+    "Radeon":      (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 4),
 }
 
-# 真实 Chromium D3D11 后端 WebGL 扩展完整池（按照真实浏览器收集）
-_WEBGL_EXTENSIONS_POOL = [
+# 真实 Chromium D3D11 后端 WebGL1 扩展完整池（按照真实 Chrome 120-151+ 收集）
+_WEBGL1_EXTENSIONS_POOL = [
     "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_clip_control",
     "EXT_color_buffer_half_float", "EXT_depth_clamp", "EXT_disjoint_timer_query",
     "EXT_float_blend", "EXT_frag_depth", "EXT_polygon_offset_clamp",
@@ -173,46 +188,82 @@ _WEBGL_EXTENSIONS_POOL = [
     "WEBGL_lose_context", "WEBGL_multi_draw", "WEBGL_polygon_mode",
 ]
 
-# 真实 Windows 桌面安装字体采样池（每次随机丢弃 1~3 个来产生唯一子集）
+# 真实 Chromium D3D11 后端 WebGL2 扩展完整池（WebGL2 中 WebGL1 核心扩展不再重复列出）
+_WEBGL2_EXTENSIONS_POOL = [
+    "EXT_clip_control", "EXT_color_buffer_float", "EXT_color_buffer_half_float",
+    "EXT_depth_clamp", "EXT_disjoint_timer_query_webgl2", "EXT_float_blend",
+    "EXT_polygon_offset_clamp", "EXT_render_snorm", "EXT_texture_compression_bptc",
+    "EXT_texture_compression_rgtc", "EXT_texture_filter_anisotropic",
+    "EXT_texture_mirror_clamp_to_edge", "EXT_texture_norm16",
+    "KHR_parallel_shader_compile", "OES_draw_buffers_indexed",
+    "OES_sample_variables", "OES_shader_multisample_interpolation",
+    "OES_texture_float_linear", "OVR_multiview2",
+    "WEBGL_blend_func_extended", "WEBGL_clip_cull_distance",
+    "WEBGL_compressed_texture_s3tc", "WEBGL_compressed_texture_s3tc_srgb",
+    "WEBGL_debug_renderer_info", "WEBGL_debug_shaders", "WEBGL_lose_context",
+    "WEBGL_multi_draw", "WEBGL_polygon_mode", "WEBGL_provoking_vertex",
+]
+
+# 真实 Windows 10/11 桌面安装字体采样池（包含现代 Win11 & Office 字体）
 _FONT_PROBE_BASE = [
-    "Arial", "Arial Black", "Arial Narrow", "Book Antiqua", "Bookman Old Style",
-    "Calibri", "Cambria", "Cambria Math", "Century", "Century Gothic",
+    "Aptos", "Arial", "Arial Black", "Arial Narrow", "Bahnschrift",
+    "Book Antiqua", "Bookman Old Style", "Calibri", "Cambria", "Cambria Math",
+    "Cascadia Code", "Cascadia Mono", "Century", "Century Gothic",
     "Comic Sans MS", "Consolas", "Constantia", "Corbel", "Courier New",
-    "Franklin Gothic Medium", "Garamond", "Georgia", "Impact", "Lucida Console",
-    "Lucida Sans Unicode", "Microsoft Sans Serif", "Palatino Linotype",
-    "Segoe UI", "Segoe UI Light", "Segoe UI Semibold", "Segoe Print",
+    "Ebrima", "Franklin Gothic Medium", "Gabriola", "Gadugi", "Garamond",
+    "Georgia", "Impact", "Leelawadee UI", "Lucida Console", "Lucida Sans Unicode",
+    "Malgun Gothic", "Microsoft JhengHei", "Microsoft Sans Serif", "Microsoft YaHei",
+    "Nirmala UI", "Palatino Linotype", "Segoe Print", "Segoe UI",
+    "Segoe UI Light", "Segoe UI Semibold", "Segoe UI Variable", "Sitka Text",
     "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana", "Wingdings",
 ]
 
 
+def _pick_weighted_resolution() -> dict:
+    weights = [r.get("weight", 1) for r in _SCREEN_RESOLUTIONS]
+    return random.choices(_SCREEN_RESOLUTIONS, weights=weights, k=1)[0]
+
+
 def random_fingerprint(major_ver: str = "151", full_ver: str | None = None) -> dict:
     """生成一套与宿主系统 Chromium 严格对齐的高拟真、全维度随机指纹参数。"""
-    res = random.choice(_SCREEN_RESOLUTIONS)
+    res = _pick_weighted_resolution()
     gpu = random.choice(_GPU_PROFILES)
     tz = random.choice(_TIMEZONES)
     loc, langs = random.choice(_LOCALES)
     platform = "Win32"
 
-    hw = os.cpu_count() or 8
-    dm = random.choice([8, 8, 16, 16, 32, 32])
-    rtt = random.choice([20, 25, 30, 35, 40, 50, 60, 75])
-    dl = random.choice([15.0, 20.0, 25.0, 30.0, 50.0, 100.0])
+    # 独立生成真实消费级桌面 CPU 核心数（绝不泄露 VPS 宿主机 1~2 核）
+    hw = random.choice([4, 6, 8, 8, 8, 12, 12, 16, 16, 20, 24])
+    # Chromium 规范将 navigator.deviceMemory 隐私上限锁定为 8 GB（仅允许 0.25/0.5/1/2/4/8）
+    dm = random.choice([4, 8, 8, 8])
+    # Chromium NetworkInformation API 规范：rtt 量化为 50ms 倍数，downlink 上限为 10.0 Mbps
+    rtt = random.choice([0, 50, 50, 50, 100])
+    dl = random.choice([5.0, 7.5, 10.0, 10.0, 10.0])
 
     vp_w = res["width"]
     vp_h = res["avail_height"]
 
-    # 拟真微版本号或严格对齐真实版本号
+    # 拟真微版本号或严格对齐真实 4 段式版本号 (如 151.0.7922.34)
     if not full_ver:
         build_patch = random.choice(["0.7922.34", "0.7922.50", "0.7922.65", "0.7900.100"])
-        full_ver = f"{major_ver}.{build_patch.split('.', 1)[1]}" if "." in build_patch else f"{major_ver}.0.0.0"
+        full_ver = f"{major_ver}.{build_patch}"
+    elif full_ver.count(".") < 3:
+        full_ver = f"{major_ver}.0.0.0"
 
     ua = f'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major_ver}.0.0.0 Safari/537.36'
-    
-    # 真实 Client Hints brands 结构（匹配 Chrome 120+ 标准格式）
+
+    # 真实 Client Hints brands 结构（匹配 Chromium GREASE 品牌格式与顺序扰动）
+    grease_brands = [
+        ("Not:A-Brand", "24"),
+        ("Not(A:Brand", "24"),
+        ("Not/A)Brand", "8"),
+        ("Not;A=Brand", "99"),
+    ]
+    grease_brand, grease_ver = random.choice(grease_brands)
     brand_entries = [
         {"brand": "Chromium", "version": major_ver},
         {"brand": "Google Chrome", "version": major_ver},
-        {"brand": "Not_A Brand", "version": "24"},
+        {"brand": grease_brand, "version": grease_ver},
     ]
     random.shuffle(brand_entries)
     sec_ch_ua = ", ".join(f'"{b["brand"]}";v="{b["version"]}"' for b in brand_entries)
@@ -227,32 +278,35 @@ def random_fingerprint(major_ver: str = "151", full_ver: str | None = None) -> d
     platform_ver = random.choice(_PLATFORM_VERSIONS)
     heap_limit = random.choice([2172649472, 4294705152])
 
-    # 动态音频与视频媒体设备标签
-    audio_models = ["Realtek(R) Audio", "Realtek High Definition Audio", "High Definition Audio Device", "USB Audio Device", "NVIDIA High Definition Audio"]
-    cam_models = ["Integrated Camera", "HD WebCam", "USB Video Device", "Logitech HD Webcam C920", "FHD Camera"]
-    audio_in = f"Microphone ({random.choice(audio_models)})"
-    audio_out = f"Speakers ({random.choice(audio_models)})"
-    cam_in = random.choice(cam_models)
+    # 64位十六进制媒体设备 groupId（匹配真实 Chromium MediaDeviceInfo 格式）
+    audio_group_id = hashlib.sha256(f"audio_{seed}".encode()).hexdigest()
+    video_group_id = hashlib.sha256(f"video_{seed}".encode()).hexdigest()
 
     # ── GPU 一致性 WebGL 参数矩阵 ──
-    gl_params = (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384)  # 默认
+    gl_params = (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 4)  # 默认
     for key, params in _GPU_GL_PARAMS.items():
         if key in gpu["renderer"]:
             gl_params = params
             break
 
-    # ── 真实 WebGL 扩展子集（随机丢弃 0~2 个，模拟驱动差异） ──
-    gl_exts = list(_WEBGL_EXTENSIONS_POOL)
-    drop_count = random.randint(0, 2)
-    for _ in range(drop_count):
-        if len(gl_exts) > 28:
-            gl_exts.pop(random.randint(0, len(gl_exts) - 1))
+    # ── 真实 WebGL1 / WebGL2 扩展子集（各自独立匹配规范，仅随机丢弃 0~2 个非核心扩展） ──
+    _CORE_GL_EXTS = {"WEBGL_debug_renderer_info", "WEBGL_lose_context", "WEBGL_debug_shaders"}
+    gl_exts = list(_WEBGL1_EXTENSIONS_POOL)
+    for _ in range(random.randint(0, 2)):
+        removable = [i for i, ext in enumerate(gl_exts) if ext not in _CORE_GL_EXTS]
+        if len(gl_exts) > 28 and removable:
+            gl_exts.pop(random.choice(removable))
 
-    # ── 字体子集指纹（随机丢弃 1~3 个字体，模拟不同 Windows 安装） ──
+    gl2_exts = list(_WEBGL2_EXTENSIONS_POOL)
+    for _ in range(random.randint(0, 2)):
+        removable = [i for i, ext in enumerate(gl2_exts) if ext not in _CORE_GL_EXTS]
+        if len(gl2_exts) > 22 and removable:
+            gl2_exts.pop(random.choice(removable))
+
+    # ── 字体子集指纹（随机丢弃 1~3 个非核心字体，模拟不同 Windows 安装） ──
     font_subset = list(_FONT_PROBE_BASE)
-    font_drop = random.randint(1, 3)
-    for _ in range(font_drop):
-        if len(font_subset) > 20:
+    for _ in range(random.randint(1, 3)):
+        if len(font_subset) > 28:
             font_subset.pop(random.randint(0, len(font_subset) - 1))
 
     # ── ClientRects / DOMRect 亚像素噪点种子 ──
@@ -266,15 +320,12 @@ def random_fingerprint(major_ver: str = "151", full_ver: str | None = None) -> d
     used_heap = random.randint(int(js_heap_limit * 0.08), int(js_heap_limit * 0.18))
     total_heap = random.randint(used_heap + 1000000, int(js_heap_limit * 0.45))
 
-    # ── WebGL Shader Precision 随机化（匹配真实硬件散布） ──
-    shader_precision_rangeMin = random.choice([1, 1, 1, 127])
-    shader_precision_rangeMax = random.choice([1, 1, 1, 127])
-    shader_precision_precision = random.choice([23, 23, 23, 8])
-
     return dict(
         chrome_ver=full_ver,
         major_ver=major_ver,
         brand_entries=brand_entries,
+        grease_brand=grease_brand,
+        grease_ver=grease_ver,
         viewport={"width": vp_w, "height": vp_h},
         screen_width=res["width"],
         screen_height=res["height"],
@@ -298,21 +349,18 @@ def random_fingerprint(major_ver: str = "151", full_ver: str | None = None) -> d
         frame_h_diff=frame_h_diff,
         frame_w_diff=frame_w_diff,
         heap_limit=heap_limit,
-        audio_in=audio_in,
-        audio_out=audio_out,
-        cam_in=cam_in,
+        audio_group_id=audio_group_id,
+        video_group_id=video_group_id,
         # ── 新增加强指纹维度 ──
         gl_params=gl_params,
         gl_exts=gl_exts,
+        gl2_exts=gl2_exts,
         font_subset=font_subset,
         rect_noise_seed=rect_noise_seed,
         audio_noise_seed=audio_noise_seed,
         js_heap_limit=js_heap_limit,
         js_used_heap=used_heap,
         js_total_heap=total_heap,
-        shader_precision_rangeMin=shader_precision_rangeMin,
-        shader_precision_rangeMax=shader_precision_rangeMax,
-        shader_precision_precision=shader_precision_precision,
     )
 
 
@@ -354,13 +402,14 @@ def build_init_script(fp: dict) -> str:
     ]), ensure_ascii=False)
 
     vendor = fp.get("gpu_vendor", "Google Inc. (NVIDIA)")
-    renderer = fp.get("gpu_renderer", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)")
-    platform_ver = fp.get("platform_version", "10.0.19045")
+    renderer = fp.get("gpu_renderer", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)")
+    platform_ver = fp.get("platform_version", "15.0.0")
+    chrome_ver = fp.get("chrome_ver", fp.get("major_ver", "151") + ".0.0.0")
     frame_h = fp.get("frame_h_diff", 88)
     hw = fp.get("hw", 8)
     dm = fp.get("dm", 8)
     rtt = fp.get("rtt", 50)
-    dl = fp.get("dl", 25.0)
+    dl = fp.get("dl", 10.0)
     sw = fp.get("screen_width", 1920)
     sh = fp.get("screen_height", 1080)
     saw = fp.get("screen_avail_width", 1920)
@@ -368,13 +417,12 @@ def build_init_script(fp: dict) -> str:
     loc = fp.get("locale", "en-US")
     langs_json = json.dumps(fp.get("languages", ["en-US", "en"]))
     seed = fp.get("seed", 0.12345678)
-    audio_in = fp.get("audio_in", "Microphone (Realtek High Definition Audio)")
-    audio_out = fp.get("audio_out", "Speakers (Realtek High Definition Audio)")
-    cam_in = fp.get("cam_in", "HD WebCam")
+    audio_group_id = fp.get("audio_group_id", hashlib.sha256(b"audio_default").hexdigest())
+    video_group_id = fp.get("video_group_id", hashlib.sha256(b"video_default").hexdigest())
     ua = fp.get("user_agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36")
 
     # ── 新增加强维度参数提取 ──
-    gl_p = fp.get("gl_params", (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384))
+    gl_p = fp.get("gl_params", (16384, 16384, 16384, 16, 32, 4096, 1024, 32, 32, 80, 1.0, 16384, 4))
     gl_max_tex = gl_p[0]
     gl_max_vp = gl_p[1]
     gl_max_rb = gl_p[2]
@@ -387,16 +435,15 @@ def build_init_script(fp: dict) -> str:
     gl_max_ctiu = gl_p[9]
     gl_aliased_lw = gl_p[10]
     gl_max_cube = gl_p[11]
-    gl_exts_json = json.dumps(fp.get("gl_exts", []))
-    font_subset_json = json.dumps(fp.get("font_subset", []))
+    gl_max_samples = gl_p[12] if len(gl_p) > 12 else 4
+    gl_exts_json = json.dumps(fp.get("gl_exts", _WEBGL1_EXTENSIONS_POOL))
+    gl2_exts_json = json.dumps(fp.get("gl2_exts", _WEBGL2_EXTENSIONS_POOL))
+    font_subset_json = json.dumps(fp.get("font_subset", _FONT_PROBE_BASE))
     rect_seed = fp.get("rect_noise_seed", 0.12345678)
     audio_seed = fp.get("audio_noise_seed", 0.12345678)
     js_heap_limit = fp.get("js_heap_limit", 2172649472)
     js_used_heap = fp.get("js_used_heap", 250000000)
     js_total_heap = fp.get("js_total_heap", 500000000)
-    sp_rangeMin = fp.get("shader_precision_rangeMin", 1)
-    sp_rangeMax = fp.get("shader_precision_rangeMax", 1)
-    sp_precision = fp.get("shader_precision_precision", 23)
 
     return f"""
 (() => {{
@@ -460,9 +507,11 @@ def build_init_script(fp: dict) -> str:
         }});
     }} catch (e) {{}}
 
-    // ── 0.1 Web Worker Realm Synchronization (Blob Worker Interceptor) ─────
+    // ── 0.1 Web Worker Realm Synchronization (Safe Blob Worker Interceptor) ──
     try {{
         const origCreateObjectURL = URL.createObjectURL;
+        const origRevokeObjectURL = URL.revokeObjectURL;
+        const blobUrlMap = new Map();
         const workerShim = `
             try {{
                 delete navigator.webdriver;
@@ -472,16 +521,47 @@ def build_init_script(fp: dict) -> str:
                 Object.defineProperty(proto, 'deviceMemory', {{ get: () => {dm}, configurable: true, enumerable: true }});
                 Object.defineProperty(proto, 'language', {{ get: () => "{loc}", configurable: true, enumerable: true }});
                 Object.defineProperty(proto, 'languages', {{ get: () => Object.freeze({langs_json}), configurable: true, enumerable: true }});
+                Object.defineProperty(proto, 'platform', {{ get: () => "Win32", configurable: true, enumerable: true }});
             }} catch(e) {{}}
         `;
 
-        URL.createObjectURL = helper.createNativeMethod('createObjectURL', function(blob) {{
-            if (blob instanceof Blob && blob.type && blob.type.includes('javascript')) {{
-                const modifiedBlob = new Blob([workerShim + '\\n', blob], {{ type: blob.type }});
-                return origCreateObjectURL.call(URL, modifiedBlob);
+        URL.createObjectURL = helper.createNativeMethod('createObjectURL', function(obj) {{
+            const url = origCreateObjectURL.apply(URL, arguments);
+            if (obj instanceof Blob && url) {{
+                blobUrlMap.set(url, obj);
             }}
-            return origCreateObjectURL.apply(URL, arguments);
-        }});
+            return url;
+        }}, 1);
+
+        if (origRevokeObjectURL) {{
+            URL.revokeObjectURL = helper.createNativeMethod('revokeObjectURL', function(url) {{
+                blobUrlMap.delete(url);
+                return origRevokeObjectURL.apply(URL, arguments);
+            }}, 1);
+        }}
+
+        if (window.Worker) {{
+            const origWorker = window.Worker;
+            const workerProxy = new Proxy(origWorker, {{
+                construct(target, args, newTarget) {{
+                    const [scriptURL, options] = args;
+                    if (typeof scriptURL === 'string' && scriptURL.startsWith('blob:') && blobUrlMap.has(scriptURL)) {{
+                        const origBlob = blobUrlMap.get(scriptURL);
+                        const isModule = options && options.type === 'module';
+                        if (!isModule) {{
+                            const modifiedBlob = new Blob([workerShim + '\\n', origBlob], {{ type: origBlob.type || 'application/javascript' }});
+                            const newUrl = origCreateObjectURL.call(URL, modifiedBlob);
+                            return Reflect.construct(target, [newUrl, options], newTarget);
+                        }}
+                    }}
+                    return Reflect.construct(target, args, newTarget);
+                }}
+            }});
+            Object.defineProperty(workerProxy, 'name', {{ value: 'Worker', configurable: true }});
+            Object.defineProperty(workerProxy, 'length', {{ value: 1, configurable: true }});
+            customToStringMap.set(workerProxy, "function Worker() {{ [native code] }}");
+            window.Worker = workerProxy;
+        }}
     }} catch (e) {{}}
 
     // ── 0.2 Console CDP Getter Trap Neutralization ─────────────────────────
@@ -731,31 +811,46 @@ def build_init_script(fp: dict) -> str:
     // ── 5. navigator.userAgentData (Client Hints) High Entropy ─────────────
     try {{
         const rawBrands = {brands_json};
-        const uaData = {{
-            brands: rawBrands,
-            mobile: false,
-            platform: "Windows",
-            getHighEntropyValues: helper.createNativeMethod('getHighEntropyValues', function(hints) {{
-                return Promise.resolve({{
-                    brands: rawBrands,
-                    mobile: false,
-                    platform: "Windows",
-                    platformVersion: "{platform_ver}",
-                    architecture: "x86",
-                    bitness: "64",
-                    model: "",
-                    wow64: false,
-                    fullVersionList: rawBrands.map(b => ({{ brand: b.brand, version: b.version + ".0.0.0" }}))
-                }});
-            }}),
-            toJSON: helper.createNativeMethod('toJSON', function() {{
-                return {{
-                    brands: rawBrands,
-                    mobile: false,
-                    platform: "Windows"
-                }};
-            }})
-        }};
+        const fullChromeVer = "{chrome_ver}";
+        const uaDataProto = window.NavigatorUAData ? window.NavigatorUAData.prototype : Object.prototype;
+        const uaData = Object.create(uaDataProto);
+        Object.defineProperties(uaData, {{
+            brands: {{ value: Object.freeze(rawBrands.map(b => Object.freeze({{ ...b }}))), enumerable: true }},
+            mobile: {{ value: false, enumerable: true }},
+            platform: {{ value: "Windows", enumerable: true }},
+            getHighEntropyValues: {{
+                value: helper.createNativeMethod('getHighEntropyValues', function(hints) {{
+                    const fullVerList = rawBrands.map(b => ({{
+                        brand: b.brand,
+                        version: (b.brand === "Chromium" || b.brand === "Google Chrome") ? fullChromeVer : (b.version + ".0.0.0")
+                    }}));
+                    return Promise.resolve({{
+                        brands: rawBrands,
+                        mobile: false,
+                        platform: "Windows",
+                        platformVersion: "{platform_ver}",
+                        architecture: "x86",
+                        bitness: "64",
+                        model: "",
+                        wow64: false,
+                        uaFullVersion: fullChromeVer,
+                        formFactors: ["Desktop"],
+                        fullVersionList: fullVerList
+                    }});
+                }}, 1),
+                enumerable: true
+            }},
+            toJSON: {{
+                value: helper.createNativeMethod('toJSON', function() {{
+                    return {{
+                        brands: rawBrands,
+                        mobile: false,
+                        platform: "Windows"
+                    }};
+                }}, 0),
+                enumerable: true
+            }}
+        }});
 
         const navProto = Object.getPrototypeOf(navigator) || Navigator.prototype;
         delete navigator.userAgentData;
@@ -770,9 +865,10 @@ def build_init_script(fp: dict) -> str:
     try {{
         const spoofVendor = "{vendor}";
         const spoofRenderer = "{renderer}";
-        const glExts = {gl_exts_json};
+        const gl1Exts = {gl_exts_json};
+        const gl2Exts = {gl2_exts_json};
 
-        function hookGetParameter(proto) {{
+        function hookGetParameter(proto, isWebGL2) {{
             if (!proto || !proto.getParameter) return;
             const orig = proto.getParameter;
             const hooked = helper.createNativeMethod('getParameter', function(param) {{
@@ -793,12 +889,20 @@ def build_init_script(fp: dict) -> str:
                 if (param === 0x0D55) return new Float32Array([1.0, {gl_aliased_lw}]); // ALIASED_LINE_WIDTH_RANGE
                 if (param === 0x0D53) return new Float32Array([1.0, 1024.0]);          // ALIASED_POINT_SIZE_RANGE
                 if (param === 0x8B4A) return new Int32Array([{gl_max_vp}, {gl_max_vp}]); // MAX_VIEWPORT_DIMS
+                if (isWebGL2) {{
+                    if (param === 0x8D57) return {gl_max_samples}; // MAX_SAMPLES
+                    if (param === 0x8CDF) return 8;                // MAX_COLOR_ATTACHMENTS
+                    if (param === 0x8824) return 8;                // MAX_DRAW_BUFFERS
+                    if (param === 0x8073) return 2048;             // MAX_3D_TEXTURE_SIZE
+                    if (param === 0x88FF) return 2048;             // MAX_ARRAY_TEXTURE_LAYERS
+                    if (param === 0x8A2F) return 72;               // MAX_UNIFORM_BUFFER_BINDINGS
+                }}
                 return orig.apply(this, arguments);
-            }});
+            }}, 1);
             proto.getParameter = hooked;
         }}
 
-        // getShaderPrecisionFormat 深度对齐（消除跨设备 Shader Precision 指纹碰撞）
+        // getShaderPrecisionFormat 按 precisionType 返回真实桌面 D3D11 IEEE-754 精度（杜绝不可达的异常值）
         function hookShaderPrecision(proto) {{
             if (!proto || !proto.getShaderPrecisionFormat) return;
             const origSP = proto.getShaderPrecisionFormat;
@@ -806,29 +910,36 @@ def build_init_script(fp: dict) -> str:
                 const res = origSP.apply(this, arguments);
                 if (res) {{
                     try {{
-                        Object.defineProperty(res, 'rangeMin', {{ value: {sp_rangeMin}, writable: false }});
-                        Object.defineProperty(res, 'rangeMax', {{ value: {sp_rangeMax}, writable: false }});
-                        Object.defineProperty(res, 'precision', {{ value: {sp_precision}, writable: false }});
+                        // 0x8DF0..0x8DF2: LOW_FLOAT/MEDIUM_FLOAT/HIGH_FLOAT -> (127, 127, 23)
+                        // 0x8DF3..0x8DF4: LOW_INT/MEDIUM_INT -> (15, 14, 0), 0x8DF5: HIGH_INT -> (31, 30, 0)
+                        let rMin = 127, rMax = 127, prec = 23;
+                        if (precisionType === 0x8DF5) {{
+                            rMin = 31; rMax = 30; prec = 0;
+                        }} else if (precisionType === 0x8DF3 || precisionType === 0x8DF4) {{
+                            rMin = 15; rMax = 14; prec = 0;
+                        }}
+                        Object.defineProperty(res, 'rangeMin', {{ value: rMin, writable: false }});
+                        Object.defineProperty(res, 'rangeMax', {{ value: rMax, writable: false }});
+                        Object.defineProperty(res, 'precision', {{ value: prec, writable: false }});
                     }} catch (e) {{}}
                 }}
                 return res;
-            }});
+            }}, 2);
             proto.getShaderPrecisionFormat = hookedSP;
         }}
 
-        // getSupportedExtensions 完整扩展列表对齐
-        function hookExtensions(proto) {{
+        // getSupportedExtensions 按 WebGL1 / WebGL2 分别对齐真实扩展列表
+        function hookExtensions(proto, extList) {{
             if (!proto || !proto.getSupportedExtensions) return;
             proto.getSupportedExtensions = helper.createNativeMethod('getSupportedExtensions', function() {{
-                return [...glExts];
-            }});
-            // getExtension 对齐
+                return [...extList];
+            }}, 0);
             const origGetExt = proto.getExtension;
             proto.getExtension = helper.createNativeMethod('getExtension', function(name) {{
                 if (name === 'WEBGL_debug_renderer_info') return origGetExt.apply(this, arguments);
-                if (glExts.indexOf(name) === -1) return null;
+                if (extList.indexOf(name) === -1) return null;
                 return origGetExt.apply(this, arguments);
-            }});
+            }}, 1);
         }}
 
         // readPixels 微噪点注入（消除 WebGL Canvas Hash 跨账号碰撞）
@@ -848,19 +959,19 @@ def build_init_script(fp: dict) -> str:
                     }}
                 }}
                 return result;
-            }});
+            }}, 7);
         }}
 
         if (window.WebGLRenderingContext) {{
-            hookGetParameter(WebGLRenderingContext.prototype);
+            hookGetParameter(WebGLRenderingContext.prototype, false);
             hookShaderPrecision(WebGLRenderingContext.prototype);
-            hookExtensions(WebGLRenderingContext.prototype);
+            hookExtensions(WebGLRenderingContext.prototype, gl1Exts);
             hookReadPixels(WebGLRenderingContext.prototype);
         }}
         if (window.WebGL2RenderingContext) {{
-            hookGetParameter(WebGL2RenderingContext.prototype);
+            hookGetParameter(WebGL2RenderingContext.prototype, true);
             hookShaderPrecision(WebGL2RenderingContext.prototype);
-            hookExtensions(WebGL2RenderingContext.prototype);
+            hookExtensions(WebGL2RenderingContext.prototype, gl2Exts);
             hookReadPixels(WebGL2RenderingContext.prototype);
         }}
     }} catch (e) {{}}
@@ -876,80 +987,58 @@ def build_init_script(fp: dict) -> str:
                     const d = res.data;
                     const step = Math.max(16, Math.floor(d.length / 32));
                     for (let i = 0; i < d.length; i += step) {{
-                        if (d[i + 3] > 0) {{
-                            const delta = ((i * noiseSeed) % 3) - 1;
+                        if (d[i + 3] > 0 && d[i] > 1 && d[i] < 254) {{
+                            const delta = (((i * noiseSeed * 13) % 3) | 0) - 1;
                             d[i] = Math.min(255, Math.max(0, d[i] + delta));
                         }}
                     }}
                 }}
                 return res;
-            }});
+            }}, 4);
 
-            const origMeasureText = CanvasRenderingContext2D.prototype.measureText;
-            CanvasRenderingContext2D.prototype.measureText = helper.createNativeMethod('measureText', function(...args) {{
-                const res = origMeasureText.apply(this, args);
-                if (res && typeof res.width === 'number') {{
-                    const delta = (noiseSeed * 0.00004) - 0.00002;
+            // ── Canvas toDataURL / toBlob 离屏副本噪点注入（不污染原画布像素）──
+            if (window.HTMLCanvasElement) {{
+                function buildNoisyCanvas(srcCanvas) {{
+                    if (!srcCanvas || srcCanvas.width === 0 || srcCanvas.height === 0) return srcCanvas;
                     try {{
-                        Object.defineProperty(res, 'width', {{
-                            value: res.width + delta,
-                            configurable: true,
-                            enumerable: true
-                        }});
-                        // 扰动排版指标（消除 Font Enumeration 指纹碰撞）
-                        if (typeof res.actualBoundingBoxAscent === 'number') {{
-                            Object.defineProperty(res, 'actualBoundingBoxAscent', {{
-                                value: res.actualBoundingBoxAscent + delta * 0.5,
-                                configurable: true, enumerable: true
-                            }});
+                        const srcCtx = srcCanvas.getContext('2d');
+                        if (!srcCtx) return srcCanvas;
+                        const clone = document.createElement('canvas');
+                        clone.width = srcCanvas.width;
+                        clone.height = srcCanvas.height;
+                        const cloneCtx = clone.getContext('2d');
+                        if (!cloneCtx) return srcCanvas;
+                        cloneCtx.drawImage(srcCanvas, 0, 0);
+                        const w = Math.min(clone.width, 256);
+                        const h = Math.min(clone.height, 256);
+                        const imgData = origGetImageData.call(cloneCtx, 0, 0, w, h);
+                        const d = imgData.data;
+                        const step = Math.max(16, Math.floor(d.length / 48));
+                        for (let i = 0; i < d.length; i += step) {{
+                            if (d[i + 3] > 0 && d[i] > 1 && d[i] < 254) {{
+                                d[i] = d[i] + (((i * noiseSeed * 13) % 3) | 0) - 1;
+                            }}
                         }}
-                        if (typeof res.actualBoundingBoxDescent === 'number') {{
-                            Object.defineProperty(res, 'actualBoundingBoxDescent', {{
-                                value: res.actualBoundingBoxDescent + delta * 0.3,
-                                configurable: true, enumerable: true
-                            }});
-                        }}
-                    }} catch(e) {{}}
-                }}
-                return res;
-            }});
-        }}
-
-        // ── Canvas toDataURL / toBlob 噪点注入（确保 Canvas Hash 唯一性）──
-        if (window.HTMLCanvasElement) {{
-            const _noiseApplied = new WeakSet();
-            function applyCanvasNoise(canvas) {{
-                if (_noiseApplied.has(canvas) || canvas.width === 0 || canvas.height === 0) return;
-                try {{
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) return;
-                    const w = Math.min(canvas.width, 256);
-                    const h = Math.min(canvas.height, 256);
-                    const imgData = CanvasRenderingContext2D.prototype.getImageData.call(ctx, 0, 0, w, h);
-                    const d = imgData.data;
-                    const step = Math.max(16, Math.floor(d.length / 48));
-                    for (let i = 0; i < d.length; i += step) {{
-                        if (d[i + 3] > 0 && d[i] > 1 && d[i] < 254) {{
-                            d[i] = d[i] + (((i * noiseSeed * 13) % 3) | 0) - 1;
-                        }}
+                        cloneCtx.putImageData(imgData, 0, 0);
+                        return clone;
+                    }} catch (e) {{
+                        return srcCanvas;
                     }}
-                    ctx.putImageData(imgData, 0, 0);
-                    _noiseApplied.add(canvas);
-                }} catch (e) {{}}
-            }}
+                }}
 
-            const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-            HTMLCanvasElement.prototype.toDataURL = helper.createNativeMethod('toDataURL', function(...args) {{
-                applyCanvasNoise(this);
-                return origToDataURL.apply(this, args);
-            }});
+                const origToDataURL = HTMLCanvasElement.prototype.toDataURL;
+                HTMLCanvasElement.prototype.toDataURL = helper.createNativeMethod('toDataURL', function(...args) {{
+                    const target = buildNoisyCanvas(this);
+                    return origToDataURL.apply(target, args);
+                }}, 0);
 
-            const origToBlob = HTMLCanvasElement.prototype.toBlob;
-            if (origToBlob) {{
-                HTMLCanvasElement.prototype.toBlob = helper.createNativeMethod('toBlob', function(...args) {{
-                    applyCanvasNoise(this);
-                    return origToBlob.apply(this, args);
-                }});
+                const origToBlob = HTMLCanvasElement.prototype.toBlob;
+                if (origToBlob) {{
+                    HTMLCanvasElement.prototype.toBlob = helper.createNativeMethod('toBlob', function(...args) {{
+                        const target = buildNoisyCanvas(this);
+                        return origToBlob.apply(target, args);
+                    }}, 1);
+                }}
             }}
         }}
     }} catch (e) {{}}
@@ -1040,50 +1129,72 @@ def build_init_script(fp: dict) -> str:
     // ── 10. MediaDevices Real Hardware Alignment ────────────────────────────
     try {{
         if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {{
+            const mdProto = window.MediaDeviceInfo ? window.MediaDeviceInfo.prototype : Object.prototype;
+            function makeMediaDevice(deviceId, kind, label, groupId) {{
+                const obj = Object.create(mdProto);
+                Object.defineProperties(obj, {{
+                    deviceId: {{ value: deviceId, enumerable: true }},
+                    kind: {{ value: kind, enumerable: true }},
+                    label: {{ value: label, enumerable: true }},
+                    groupId: {{ value: groupId, enumerable: true }},
+                    toJSON: {{
+                        value: helper.createNativeMethod('toJSON', function() {{
+                            return {{ deviceId, kind, label, groupId }};
+                        }}, 0),
+                        enumerable: true
+                    }}
+                }});
+                return obj;
+            }}
+            // 真实 Chromium 在未授权麦克风/摄像头前，deviceId 与 label 为空字符串，仅暴露 64 位 hex groupId
             const fakeDevices = [
-                {{ deviceId: "default", kind: "audioinput", label: "{audio_in}", groupId: "group_1" }},
-                {{ deviceId: "default", kind: "audiooutput", label: "{audio_out}", groupId: "group_1" }},
-                {{ deviceId: "video_cam_1", kind: "videoinput", label: "{cam_in}", groupId: "group_2" }}
+                makeMediaDevice("", "audioinput", "", "{audio_group_id}"),
+                makeMediaDevice("", "audiooutput", "", "{audio_group_id}"),
+                makeMediaDevice("", "videoinput", "", "{video_group_id}")
             ];
             navigator.mediaDevices.enumerateDevices = helper.createNativeMethod('enumerateDevices', function() {{
-                return Promise.resolve(fakeDevices);
-            }});
+                return Promise.resolve([...fakeDevices]);
+            }}, 0);
         }}
     }} catch (e) {{}}
 
     // ── 11. Battery & Network Information (navigator.connection) ───────────
     try {{
         if (!navigator.getBattery) {{
-            const batteryObj = {{
-                charging: true,
-                chargingTime: 0,
-                dischargingTime: Infinity,
-                level: 1.0,
-                onchargingchange: null,
-                onchargingtimechange: null,
-                ondischargingtimechange: null,
-                onlevelchange: null,
-                addEventListener: helper.createNativeMethod('addEventListener', function() {{}}),
-                removeEventListener: helper.createNativeMethod('removeEventListener', function() {{}}),
-                dispatchEvent: helper.createNativeMethod('dispatchEvent', function() {{ return true; }})
-            }};
+            const batProto = window.BatteryManager ? window.BatteryManager.prototype : Object.prototype;
+            const batteryObj = Object.create(batProto);
+            Object.defineProperties(batteryObj, {{
+                charging: {{ value: true, enumerable: true }},
+                chargingTime: {{ value: 0, enumerable: true }},
+                dischargingTime: {{ value: Infinity, enumerable: true }},
+                level: {{ value: 1.0, enumerable: true }},
+                onchargingchange: {{ value: null, writable: true, enumerable: true }},
+                onchargingtimechange: {{ value: null, writable: true, enumerable: true }},
+                ondischargingtimechange: {{ value: null, writable: true, enumerable: true }},
+                onlevelchange: {{ value: null, writable: true, enumerable: true }},
+                addEventListener: {{ value: helper.createNativeMethod('addEventListener', function() {{}}), enumerable: true }},
+                removeEventListener: {{ value: helper.createNativeMethod('removeEventListener', function() {{}}), enumerable: true }},
+                dispatchEvent: {{ value: helper.createNativeMethod('dispatchEvent', function() {{ return true; }}), enumerable: true }}
+            }});
             const navProto = Object.getPrototypeOf(navigator) || Navigator.prototype;
             navProto.getBattery = helper.createNativeMethod('getBattery', function() {{
                 return Promise.resolve(batteryObj);
-            }});
+            }}, 0);
         }}
 
         const navProto = Object.getPrototypeOf(navigator) || Navigator.prototype;
-        const connectionObj = {{
-            effectiveType: '4g',
-            rtt: {rtt},
-            downlink: {dl},
-            saveData: false,
-            onchange: null,
-            addEventListener: helper.createNativeMethod('addEventListener', function() {{}}),
-            removeEventListener: helper.createNativeMethod('removeEventListener', function() {{}}),
-            dispatchEvent: helper.createNativeMethod('dispatchEvent', function() {{ return true; }})
-        }};
+        const netProto = window.NetworkInformation ? window.NetworkInformation.prototype : Object.prototype;
+        const connectionObj = Object.create(netProto);
+        Object.defineProperties(connectionObj, {{
+            effectiveType: {{ value: '4g', enumerable: true }},
+            rtt: {{ value: {rtt}, enumerable: true }},
+            downlink: {{ value: {dl}, enumerable: true }},
+            saveData: {{ value: false, enumerable: true }},
+            onchange: {{ value: null, writable: true, enumerable: true }},
+            addEventListener: {{ value: helper.createNativeMethod('addEventListener', function() {{}}), enumerable: true }},
+            removeEventListener: {{ value: helper.createNativeMethod('removeEventListener', function() {{}}), enumerable: true }},
+            dispatchEvent: {{ value: helper.createNativeMethod('dispatchEvent', function() {{ return true; }}), enumerable: true }}
+        }});
         delete navigator.connection;
         Object.defineProperty(navProto, 'connection', {{
             get: helper.createNativeGetter('connection', function() {{ return connectionObj; }}),
@@ -1172,6 +1283,10 @@ def build_init_script(fp: dict) -> str:
             get: helper.createNativeGetter('pixelDepth', function() {{ return 24; }}),
             configurable: true, enumerable: true
         }});
+        Object.defineProperty(screenProto, 'isExtended', {{
+            get: helper.createNativeGetter('isExtended', function() {{ return false; }}),
+            configurable: true, enumerable: true
+        }});
     }} catch (e) {{}}
 
     // ── 15. ClientRects / DOMRect Sub-pixel Noise (Anti-Fingerprint with Native Integrity) ──
@@ -1203,46 +1318,52 @@ def build_init_script(fp: dict) -> str:
     try {{
         const knownFonts = new Set({font_subset_json});
         if (window.CanvasRenderingContext2D) {{
-            const origFillText = CanvasRenderingContext2D.prototype.fillText;
-            const origStrokeText = CanvasRenderingContext2D.prototype.strokeText;
-
-            // 对于不在子集中的字体探测，微妙地回退到默认字体渲染
-            // 通过在 measureText 中加入字体依赖噪点来消除跨实例碰撞
             const origMT = CanvasRenderingContext2D.prototype.measureText;
-            if (!origMT._fontDefended) {{
-                const fontDefendedMT = helper.createNativeMethod('measureText', function(text) {{
-                    const res = origMT.apply(this, arguments);
-                    // 额外的字体依赖微噪：基于当前 font 属性生成独特偏移
-                    const fontStr = this.font || '';
-                    let fontHash = 0;
-                    for (let i = 0; i < fontStr.length; i++) {{
-                        fontHash = ((fontHash << 5) - fontHash + fontStr.charCodeAt(i)) | 0;
-                    }}
-                    const fontNoise = ((fontHash * {rect_seed}) % 100) * 0.000001;
-                    if (res && typeof res.width === 'number') {{
-                        try {{
-                            Object.defineProperty(res, 'width', {{
-                                value: res.width + fontNoise,
+            CanvasRenderingContext2D.prototype.measureText = helper.createNativeMethod('measureText', function(text) {{
+                const res = origMT.apply(this, arguments);
+                const fontStr = this.font || '';
+                let fontHash = 0;
+                for (let i = 0; i < fontStr.length; i++) {{
+                    fontHash = ((fontHash << 5) - fontHash + fontStr.charCodeAt(i)) | 0;
+                }}
+                const fontNoise = ((fontHash * {rect_seed}) % 100) * 0.000001;
+                const baseDelta = ({seed} * 0.00004) - 0.00002;
+                const delta = baseDelta + fontNoise;
+                if (res && typeof res.width === 'number') {{
+                    try {{
+                        Object.defineProperty(res, 'width', {{
+                            value: res.width + delta,
+                            configurable: true, enumerable: true
+                        }});
+                        if (typeof res.actualBoundingBoxAscent === 'number') {{
+                            Object.defineProperty(res, 'actualBoundingBoxAscent', {{
+                                value: res.actualBoundingBoxAscent + delta * 0.5,
                                 configurable: true, enumerable: true
                             }});
-                        }} catch(e) {{}}
-                    }}
-                    return res;
-                }});
-                fontDefendedMT._fontDefended = true;
-                CanvasRenderingContext2D.prototype.measureText = fontDefendedMT;
-            }}
+                        }}
+                        if (typeof res.actualBoundingBoxDescent === 'number') {{
+                            Object.defineProperty(res, 'actualBoundingBoxDescent', {{
+                                value: res.actualBoundingBoxDescent + delta * 0.3,
+                                configurable: true, enumerable: true
+                            }});
+                        }}
+                    }} catch(e) {{}}
+                }}
+                return res;
+            }}, 1);
         }}
     }} catch (e) {{}}
 
     // ── 17. performance.memory Heap Spoofing (Chrome-only API) ──────────────
     try {{
         if (window.performance) {{
-            const memoryObj = {{
-                jsHeapSizeLimit: {js_heap_limit},
-                totalJSHeapSize: {js_total_heap},
-                usedJSHeapSize: {js_used_heap}
-            }};
+            const memProto = window.MemoryInfo ? window.MemoryInfo.prototype : Object.prototype;
+            const memoryObj = Object.create(memProto);
+            Object.defineProperties(memoryObj, {{
+                jsHeapSizeLimit: {{ value: {js_heap_limit}, enumerable: true }},
+                totalJSHeapSize: {{ value: {js_total_heap}, enumerable: true }},
+                usedJSHeapSize: {{ value: {js_used_heap}, enumerable: true }}
+            }});
             Object.freeze(memoryObj);
             try {{
                 Object.defineProperty(performance, 'memory', {{
@@ -1257,16 +1378,18 @@ def build_init_script(fp: dict) -> str:
     // ── 18. Screen.orientation Desktop Landscape Alignment ──────────────────
     try {{
         const screenProto = Object.getPrototypeOf(screen) || Screen.prototype;
-        const orientObj = {{
-            angle: 0,
-            type: 'landscape-primary',
-            onchange: null,
-            addEventListener: helper.createNativeMethod('addEventListener', function() {{}}),
-            removeEventListener: helper.createNativeMethod('removeEventListener', function() {{}}),
-            dispatchEvent: helper.createNativeMethod('dispatchEvent', function() {{ return true; }}),
-            lock: helper.createNativeMethod('lock', function() {{ return Promise.reject(new DOMException('screen.orientation.lock() is not available on this device.', 'NotSupportedError')); }}),
-            unlock: helper.createNativeMethod('unlock', function() {{}})
-        }};
+        const orientProto = window.ScreenOrientation ? window.ScreenOrientation.prototype : Object.prototype;
+        const orientObj = Object.create(orientProto);
+        Object.defineProperties(orientObj, {{
+            angle: {{ value: 0, enumerable: true }},
+            type: {{ value: 'landscape-primary', enumerable: true }},
+            onchange: {{ value: null, writable: true, enumerable: true }},
+            addEventListener: {{ value: helper.createNativeMethod('addEventListener', function() {{}}), enumerable: true }},
+            removeEventListener: {{ value: helper.createNativeMethod('removeEventListener', function() {{}}), enumerable: true }},
+            dispatchEvent: {{ value: helper.createNativeMethod('dispatchEvent', function() {{ return true; }}), enumerable: true }},
+            lock: {{ value: helper.createNativeMethod('lock', function() {{ return Promise.reject(new DOMException('screen.orientation.lock() is not available on this device.', 'NotSupportedError')); }}), enumerable: true }},
+            unlock: {{ value: helper.createNativeMethod('unlock', function() {{}}), enumerable: true }}
+        }});
         delete screen.orientation;
         Object.defineProperty(screenProto, 'orientation', {{
             get: helper.createNativeGetter('orientation', function() {{ return orientObj; }}),
@@ -1275,41 +1398,53 @@ def build_init_script(fp: dict) -> str:
         }});
     }} catch (e) {{}}
 
-    // ── 19. WebGPU Adapter Spoofing (navigator.gpu) ────────────────────────
+    // ── 19. WebGPU Adapter Spoofing (navigator.gpu, 覆盖原生无头空适配器) ────
     try {{
-        if (!navigator.gpu) {{
+        const buildFakeAdapter = () => ({{
+            name: "{renderer}",
+            info: {{
+                vendor: "{vendor}".toLowerCase().includes('nvidia') ? 'nvidia' : ("{vendor}".toLowerCase().includes('amd') ? 'amd' : 'intel'),
+                architecture: 'common',
+                device: "{renderer}",
+                description: "{renderer}"
+            }},
+            features: new Set(['texture-compression-bc', 'depth-clip-control', 'timestamp-query']),
+            limits: {{
+                maxTextureDimension1D: {gl_max_tex},
+                maxTextureDimension2D: {gl_max_tex},
+                maxTextureDimension3D: 2048,
+                maxTextureArrayLayers: 256,
+                maxBindGroups: 4,
+                maxDynamicUniformBuffersPerPipelineLayout: 8,
+                maxDynamicStorageBuffersPerPipelineLayout: 4,
+                maxSampledTexturesPerShaderStage: 16,
+                maxSamplersPerShaderStage: 16,
+                maxStorageBuffersPerShaderStage: 8,
+                maxStorageTexturesPerShaderStage: 4,
+                maxUniformBuffersPerShaderStage: 12,
+                maxBufferSize: 268435456,
+                maxVertexBuffers: 8,
+                maxVertexAttributes: 16
+            }},
+            isFallbackAdapter: false,
+            requestDevice: helper.createNativeMethod('requestDevice', function() {{
+                return Promise.reject(new DOMException('WebGPU device creation not supported', 'NotSupportedError'));
+            }}, 0)
+        }});
+
+        if (window.GPU && GPU.prototype && GPU.prototype.requestAdapter) {{
+            GPU.prototype.requestAdapter = helper.createNativeMethod('requestAdapter', function(options) {{
+                return Promise.resolve(buildFakeAdapter());
+            }}, 0);
+        }} else if (!navigator.gpu) {{
             const navProto = Object.getPrototypeOf(navigator) || Navigator.prototype;
             const gpuObj = {{
                 requestAdapter: helper.createNativeMethod('requestAdapter', function(options) {{
-                    return Promise.resolve({{
-                        name: "{renderer}",
-                        features: new Set(['texture-compression-bc', 'depth-clip-control']),
-                        limits: {{
-                            maxTextureDimension1D: {gl_max_tex},
-                            maxTextureDimension2D: {gl_max_tex},
-                            maxTextureDimension3D: 2048,
-                            maxTextureArrayLayers: 256,
-                            maxBindGroups: 4,
-                            maxDynamicUniformBuffersPerPipelineLayout: 8,
-                            maxDynamicStorageBuffersPerPipelineLayout: 4,
-                            maxSampledTexturesPerShaderStage: 16,
-                            maxSamplersPerShaderStage: 16,
-                            maxStorageBuffersPerShaderStage: 8,
-                            maxStorageTexturesPerShaderStage: 4,
-                            maxUniformBuffersPerShaderStage: 12,
-                            maxBufferSize: 268435456,
-                            maxVertexBuffers: 8,
-                            maxVertexAttributes: 16
-                        }},
-                        isFallbackAdapter: false,
-                        requestDevice: helper.createNativeMethod('requestDevice', function() {{
-                            return Promise.reject(new DOMException('WebGPU device creation not supported', 'NotSupportedError'));
-                        }})
-                    }});
-                }}),
+                    return Promise.resolve(buildFakeAdapter());
+                }}, 0),
                 getPreferredCanvasFormat: helper.createNativeMethod('getPreferredCanvasFormat', function() {{
                     return 'bgra8unorm';
-                }})
+                }}, 0)
             }};
             Object.defineProperty(navProto, 'gpu', {{
                 get: helper.createNativeGetter('gpu', function() {{ return gpuObj; }}),
@@ -1393,25 +1528,7 @@ def build_init_script(fp: dict) -> str:
         }}
     }} catch (e) {{}}
 
-    // ── 24. Dedicated Worker & SharedWorker Constructor Interceptor ────────
-    try {{
-        if (window.Worker) {{
-            const origWorker = window.Worker;
-            const workerProxy = new Proxy(origWorker, {{
-                construct(target, args, newTarget) {{
-                    // 当创建 Worker 时，确保 URL 注入相同环境
-                    const [scriptURL, options] = args;
-                    return Reflect.construct(target, args, newTarget);
-                }}
-            }});
-            try {{
-                Object.defineProperty(workerProxy, 'name', {{ value: 'Worker', configurable: true }});
-                Object.defineProperty(workerProxy, 'length', {{ value: 1, configurable: true }});
-                customToStringMap.set(workerProxy, "function Worker() {{ [native code] }}");
-                window.Worker = workerProxy;
-            }} catch (e) {{}}
-        }}
-    }} catch (e) {{}}
+    // ── 24. Dedicated Worker 已于 0.1 节统一代理注入 ───────────────────────
 
     // ── 25. Navigator.prototype Properties Verification ────────────────────
     try {{
@@ -2118,27 +2235,29 @@ async def new_fingerprint_context(pw, headless: bool, proxy_config: dict | None,
     geo = _get_proxy_geo(proxy_config)
 
     country = (geo.get("country") or "").upper()
-    if country == "US":
-        locale = "en-US"
-        languages = ["en-US", "en"]
-    elif country == "GB":
-        locale = "en-GB"
-        languages = ["en-GB", "en-US", "en"]
-    elif country == "CA":
-        locale = "en-CA"
-        languages = ["en-CA", "en-US", "en"]
-    elif country == "AU":
-        locale = "en-AU"
-        languages = ["en-AU", "en-US", "en"]
-    elif country == "DE":
-        locale = "de-DE"
-        languages = ["de-DE", "de", "en-US", "en"]
-    elif country == "FR":
-        locale = "fr-FR"
-        languages = ["fr-FR", "fr", "en-US", "en"]
-    elif country == "JP":
-        locale = "ja-JP"
-        languages = ["ja-JP", "ja", "en-US", "en"]
+    _COUNTRY_LOCALES = {
+        "US": ("en-US", ["en-US", "en"]),
+        "GB": ("en-GB", ["en-GB", "en-US", "en"]),
+        "CA": ("en-CA", ["en-CA", "en-US", "en"]),
+        "AU": ("en-AU", ["en-AU", "en-US", "en"]),
+        "NZ": ("en-NZ", ["en-NZ", "en-AU", "en-US", "en"]),
+        "IE": ("en-IE", ["en-IE", "en-GB", "en-US", "en"]),
+        "SG": ("en-SG", ["en-SG", "en-US", "en"]),
+        "HK": ("zh-HK", ["zh-HK", "zh-TW", "en-US", "en"]),
+        "TW": ("zh-TW", ["zh-TW", "zh", "en-US", "en"]),
+        "DE": ("de-DE", ["de-DE", "de", "en-US", "en"]),
+        "FR": ("fr-FR", ["fr-FR", "fr", "en-US", "en"]),
+        "NL": ("nl-NL", ["nl-NL", "nl", "en-US", "en"]),
+        "ES": ("es-ES", ["es-ES", "es", "en-US", "en"]),
+        "IT": ("it-IT", ["it-IT", "it", "en-US", "en"]),
+        "BR": ("pt-BR", ["pt-BR", "pt", "en-US", "en"]),
+        "SE": ("sv-SE", ["sv-SE", "sv", "en-US", "en"]),
+        "CH": ("de-CH", ["de-CH", "de", "fr-CH", "en-US", "en"]),
+        "JP": ("ja-JP", ["ja-JP", "ja", "en-US", "en"]),
+        "KR": ("ko-KR", ["ko-KR", "ko", "en-US", "en"]),
+    }
+    if country in _COUNTRY_LOCALES:
+        locale, languages = _COUNTRY_LOCALES[country]
     else:
         loc_item = random.choice(_LOCALES)
         locale, languages = loc_item[0], loc_item[1]

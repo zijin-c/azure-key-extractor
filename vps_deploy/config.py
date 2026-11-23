@@ -27,20 +27,219 @@ PROXY = os.getenv("PROXY", "").strip() or None
 # VLESS 前置代理（国内无法直连 SOCKS5 时使用）
 VLESS_PROXY = os.getenv("VLESS_PROXY", "").strip() or None
 
+_PROXY_SCHEME_ALIASES = {
+    "http": "http",
+    "https": "https",
+    "socks": "socks5",
+    "socks4": "socks4",
+    "socks4a": "socks4",
+    "socks5": "socks5",
+    "socks5h": "socks5",
+}
+
+
+def _is_valid_port(value: str) -> bool:
+    return value.isdigit() and 1 <= int(value) <= 65535
+
+
+def _is_valid_host(value: str) -> bool:
+    if not value or any(ch in value for ch in " \t\r\n/?#@"):
+        return False
+    if value.startswith("[") and value.endswith("]"):
+        return len(value) > 2
+    return ":" not in value
+
+
+def _split_host_port(hostport: str) -> tuple[str, str] | None:
+    if hostport.startswith("["):
+        end_idx = hostport.find("]")
+        if end_idx == -1 or end_idx + 1 >= len(hostport) or hostport[end_idx + 1] != ":":
+            return None
+        host = hostport[: end_idx + 1]
+        port = hostport[end_idx + 2 :]
+        return (host, port) if _is_valid_host(host) and _is_valid_port(port) else None
+    if ":" not in hostport:
+        return None
+    host, port = hostport.rsplit(":", 1)
+    return (host, port) if _is_valid_host(host) and _is_valid_port(port) else None
+
+
+def _build_proxy_url(scheme: str, host: str, port: str, user: str = "", pwd: str = "") -> str:
+    from urllib.parse import quote, unquote
+
+    if user or pwd:
+        enc_user = quote(unquote(user), safe="")
+        enc_pwd = quote(unquote(pwd), safe="")
+        return f"{scheme}://{enc_user}:{enc_pwd}@{host}:{port}"
+    return f"{scheme}://{host}:{port}"
+
+
+def _normalize_proxy_token(raw: str) -> str:
+    """自动识别并标准化多种代理格式；无法识别的非法格式原样返回供上层校验拦截。"""
+    import re
+
+    token = raw.strip().strip("\"'")
+    if not token:
+        return ""
+
+    # 处理空白分隔的单条代理（如 "1.2.3.4 8080 user pass" 或 "socks5 1.2.3.4:1080"）
+    if re.search(r"\s", token):
+        ws_parts = token.split()
+        if ws_parts and ws_parts[0].lower() in _PROXY_SCHEME_ALIASES and len(ws_parts) >= 2:
+            scheme = _PROXY_SCHEME_ALIASES[ws_parts[0].lower()]
+            rest = ws_parts[1:]
+            if len(rest) == 1:
+                return _normalize_proxy_token(f"{scheme}://{rest[0]}")
+            if len(rest) == 2 and _is_valid_host(rest[0]) and _is_valid_port(rest[1]):
+                return _build_proxy_url(scheme, rest[0], rest[1])
+            if len(rest) == 3 and _is_valid_host(rest[0]) and _is_valid_port(rest[1]):
+                return _build_proxy_url(scheme, rest[0], rest[1], rest[2], "")
+            if len(rest) == 4 and _is_valid_host(rest[0]) and _is_valid_port(rest[1]):
+                return _build_proxy_url(scheme, rest[0], rest[1], rest[2], rest[3])
+        elif len(ws_parts) == 2 and _is_valid_host(ws_parts[0]) and _is_valid_port(ws_parts[1]):
+            return _build_proxy_url("http", ws_parts[0], ws_parts[1])
+        elif len(ws_parts) == 4 and _is_valid_host(ws_parts[0]) and _is_valid_port(ws_parts[1]):
+            return _build_proxy_url("http", ws_parts[0], ws_parts[1], ws_parts[2], ws_parts[3])
+        elif len(ws_parts) == 4 and _is_valid_host(ws_parts[2]) and _is_valid_port(ws_parts[3]):
+            return _build_proxy_url("http", ws_parts[2], ws_parts[3], ws_parts[0], ws_parts[1])
+        return token
+
+    scheme = "http"
+    body = token
+
+    scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$", token)
+    if scheme_match:
+        raw_scheme = scheme_match.group(1).lower()
+        if raw_scheme not in _PROXY_SCHEME_ALIASES:
+            return token  # 保留非代理协议（如 file://），交由校验器拒绝
+        scheme = _PROXY_SCHEME_ALIASES[raw_scheme]
+        body = scheme_match.group(2)
+        if not body:
+            return f"{scheme}://"
+    else:
+        # 兼容 "socks5:1.2.3.4:1080" 或 "http:1.2.3.4:8080:user:pass" 写法
+        colon_scheme = re.match(r"^(https?|socks5h?|socks4a?|socks):([^/].*)$", token, re.IGNORECASE)
+        if colon_scheme:
+            scheme = _PROXY_SCHEME_ALIASES[colon_scheme.group(1).lower()]
+            body = colon_scheme.group(2)
+
+    # 1) 管道分隔: ip|port[|user|pass] 或 user|pass|ip|port
+    if "|" in body:
+        parts = body.split("|")
+        if len(parts) == 2 and _is_valid_host(parts[0]) and _is_valid_port(parts[1]):
+            return _build_proxy_url(scheme, parts[0], parts[1])
+        if len(parts) == 4:
+            if _is_valid_host(parts[0]) and _is_valid_port(parts[1]):
+                return _build_proxy_url(scheme, parts[0], parts[1], parts[2], parts[3])
+            if _is_valid_host(parts[2]) and _is_valid_port(parts[3]):
+                return _build_proxy_url(scheme, parts[2], parts[3], parts[0], parts[1])
+
+    # 2) 包含 @ 的认证格式: user:pass@host:port（按最后一个 @ 切分，兼容密码含 @/#/？）
+    if "@" in body:
+        auth_part, host_part = body.rsplit("@", 1)
+        if host_part.endswith("/"):
+            host_part = host_part[:-1]
+        hp = _split_host_port(host_part)
+        if hp:
+            user, pwd = auth_part.split(":", 1) if ":" in auth_part else (auth_part, "")
+            return _build_proxy_url(scheme, hp[0], hp[1], user, pwd)
+        return f"{scheme}://{body}"
+
+    # 3) 冒号分隔四段式: ip:port:user:pass 或 user:pass:ip:port（兼容密码含冒号/#/？）
+    colon_parts = body.split(":", 3)
+    if len(colon_parts) == 4:
+        p0, p1, p2, p3 = colon_parts
+        if _is_valid_host(p0) and _is_valid_port(p1):
+            return _build_proxy_url(scheme, p0, p1, p2, p3)
+        if _is_valid_host(p2) and _is_valid_port(p3):
+            return _build_proxy_url(scheme, p2, p3, p0, p1)
+
+    # 4) 仅允许末尾单个 "/"，若包含非空路径、查询串或片段则原样返回以供校验拒绝
+    if body.endswith("/"):
+        body = body[:-1]
+    if any(ch in body for ch in ("/", "?", "#")):
+        return f"{scheme}://{body}"
+
+    # 5) 标准 host:port 或 [ipv6]:port
+    hp = _split_host_port(body)
+    if hp:
+        return _build_proxy_url(scheme, hp[0], hp[1])
+
+    return f"{scheme}://{body}" if scheme_match or "://" in token else f"http://{body}"
+
+
+def _parse_json_proxy_list(text: str) -> list[str] | None:
+    import json
+
+    stripped = text.strip()
+    if not (stripped.startswith("[") or stripped.startswith("{")):
+        return None
+    try:
+        data = json.loads(stripped)
+    except Exception:
+        return None
+
+    items = data if isinstance(data, list) else [data]
+    results = []
+    for entry in items:
+        if isinstance(entry, str):
+            norm = _normalize_proxy_token(entry)
+            if norm:
+                results.append(norm)
+        elif isinstance(entry, dict):
+            raw_scheme = str(entry.get("type") or entry.get("protocol") or entry.get("scheme") or "http").lower()
+            scheme = _PROXY_SCHEME_ALIASES.get(raw_scheme, raw_scheme)
+            host = str(entry.get("host") or entry.get("ip") or entry.get("server") or "").strip()
+            port = str(entry.get("port") or "").strip()
+            user = str(entry.get("username") or entry.get("user") or "").strip()
+            pwd = str(entry.get("password") or entry.get("pass") or "").strip()
+            if host and _is_valid_port(port):
+                results.append(_build_proxy_url(scheme, host, port, user, pwd))
+            elif host or port:
+                results.append(f"{scheme}://{host}:{port}")
+    return results
+
+
 def parse_proxy_list(proxy_input: str | None) -> list[str]:
-    """解析代理池字符串为代理列表（支持换行、逗号、分号分隔）。"""
-    if not proxy_input:
+    """智能解析代理池文本，自动识别多种常见格式并标准化为代理 URL 列表。
+    支持：
+    - 标准 URL (http/https/socks4/socks4a/socks5/socks5h/socks，含认证、IPv6)
+    - 无协议头 host:port、user:pass@host:port
+    - 四段式 ip:port:user:pass、user:pass:ip:port、ip|port|user|pass、空格/制表符分隔
+    - 协议前缀写法 (socks5:ip:port、socks5 ip port user pass)
+    - JSON 数组/对象格式、带序号/注释行，以及换行/逗号/分号分隔
+    """
+    if not proxy_input or not isinstance(proxy_input, str):
         return []
     import re
-    items = re.split(r"[\r\n,;\s]+", proxy_input.strip())
+
+    json_parsed = _parse_json_proxy_list(proxy_input)
+    if json_parsed is not None:
+        return json_parsed
+
     result = []
-    for item in items:
-        item = item.strip()
-        if not item:
+    # 先按换行、逗号、分号切分大块，保留行内空格以便识别 "ip port user pass" 格式
+    for raw_chunk in re.split(r"[\r\n,;]+", proxy_input):
+        chunk = raw_chunk.strip()
+        if not chunk or chunk.startswith("#") or chunk.startswith("//"):
             continue
-        if not item.startswith(("http://", "https://", "socks5://", "socks4://")):
-            item = "http://" + item
-        result.append(item)
+        # 去除行尾注释与列表序号前缀 (如 "1. ", "1) ", "- ")
+        chunk = re.sub(r"\s+(?:#|//).*$", "", chunk).strip()
+        chunk = re.sub(r"^(?:\d+[.)]\s+|-\s+)", "", chunk).strip()
+        if not chunk:
+            continue
+
+        ws_tokens = chunk.split()
+        # 如果一行包含多个独立代理（每个 token 都带冒号或 ://），则拆成多条
+        if len(ws_tokens) > 1 and all(("://" in t or ":" in t or "|" in t) for t in ws_tokens):
+            for t in ws_tokens:
+                norm = _normalize_proxy_token(t)
+                if norm:
+                    result.append(norm)
+        else:
+            norm = _normalize_proxy_token(chunk)
+            if norm:
+                result.append(norm)
     return result
 
 # ── Chromium 路径自动检测 ─────────────────────────────────────
@@ -157,9 +356,12 @@ PRODUCTS_TO_EXTRACT = [
     "Visio Professional 2021",
     "Project Professional 2021 - DVD",
     "Project Professional 2019",
-    "Windows Server 2022 Standard (updated July 2023)",
     "Windows Server 2025 Standard",
+    "Windows Server 2022 Standard (updated July 2023)",
     "Windows Server 2019 Standard (updated Mar 2023)",
+    "Windows Server 2025 Datacenter",
+    "Windows Server 2022 Datacenter",
+    "Windows Server 2019 Datacenter",
     "Windows 11 Education, version 25H2",
 ]
 

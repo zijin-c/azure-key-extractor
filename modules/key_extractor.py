@@ -65,9 +65,12 @@ _PRODUCT_SEARCH_MAP = {
     "Visio Professional 2021": "Visio",
     "Project Professional 2021 - DVD": "Project",
     "Project Professional 2019": "Project Professional",
-    "Windows Server 2022 Standard (updated July 2023)": "Windows Server 2022",
-    "Windows Server 2025 Standard": "Windows Server 2025",
-    "Windows Server 2019 Standard (updated Mar 2023)": "Windows Server 2019",
+    "Windows Server 2025 Standard": "Windows Server 2025 Standard",
+    "Windows Server 2022 Standard (updated July 2023)": "Windows Server 2022 Standard",
+    "Windows Server 2019 Standard (updated Mar 2023)": "Windows Server 2019 Standard",
+    "Windows Server 2025 Datacenter": "Windows Server 2025 Datacenter",
+    "Windows Server 2022 Datacenter": "Windows Server 2022 Datacenter",
+    "Windows Server 2019 Datacenter": "Windows Server 2019 Datacenter",
     "Windows 11 Education, version 25H2": "Windows 11 Education",
 }
 
@@ -415,14 +418,39 @@ async def _click_product_row(page: Page, product_name: str, cb: ProgressCallback
         else:
             candidates.extend(["Project Professional 2021 - DVD", "Project Professional 2021", "Project Professional", "Project"])
     if "windows server" in product_name.lower():
-        if "2022" in product_name:
-            candidates.extend(["Windows Server 2022 Standard", "Windows Server 2022"])
-        if "2025" in product_name:
-            candidates.extend(["Windows Server 2025 Standard", "Windows Server 2025"])
-        if "2019" in product_name:
-            candidates.extend(["Windows Server 2019 Standard", "Windows Server 2019"])
+        is_dc = "datacenter" in product_name.lower()
+        if is_dc:
+            if "2025" in product_name:
+                candidates.extend(["Windows Server 2025 Datacenter"])
+            if "2022" in product_name:
+                candidates.extend(["Windows Server 2022 Datacenter (updated July 2023)", "Windows Server 2022 Datacenter"])
+            if "2019" in product_name:
+                candidates.extend(["Windows Server 2019 Datacenter (updated Mar 2023)", "Windows Server 2019 Datacenter"])
+        else:
+            if "2025" in product_name:
+                candidates.extend(["Windows Server 2025 Standard"])
+            if "2022" in product_name:
+                candidates.extend(["Windows Server 2022 Standard (updated July 2023)", "Windows Server 2022 Standard"])
+            if "2019" in product_name:
+                candidates.extend(["Windows Server 2019 Standard (updated Mar 2023)", "Windows Server 2019 Standard"])
     if "windows 11" in product_name.lower():
         candidates.extend(["Windows 11 Education, version 25H2", "Windows 11 Education", "Windows 11"])
+
+    # 去重保持顺序
+    candidates = list(dict.fromkeys(c for c in candidates if c))
+    want_azure_edition = "azure edition" in product_name.lower()
+    want_datacenter = "datacenter" in product_name.lower()
+    want_standard = "standard" in product_name.lower()
+
+    def _row_text_allowed(txt: str) -> bool:
+        low = (txt or "").lower()
+        if "azure edition" in low and not want_azure_edition:
+            return False
+        if want_datacenter and "standard" in low and "datacenter" not in low:
+            return False
+        if want_standard and "datacenter" in low and "standard" not in low:
+            return False
+        return True
 
     # 1. 优先使用 Playwright 原生定位器（优先点击 <a>、<button>、[role=link]，防止点到普通表格行空白处）
     for scope in [page] + list(page.frames):
@@ -436,13 +464,19 @@ async def _click_product_row(page: Page, product_name: str, cb: ProgressCallback
                 f"text='{cand}'",
             ]:
                 try:
-                    loc = scope.locator(selector).first
-                    if await loc.is_visible(timeout=300):
-                        await loc.scroll_into_view_if_needed()
-                        await loc.click(force=True)
-                        _emit(cb, f"  ✅ 点击产品: {cand}")
-                        await asyncio.sleep(1.2)
-                        return True
+                    locator_all = scope.locator(selector)
+                    count = min(await locator_all.count(), 5)
+                    for idx in range(count):
+                        loc = locator_all.nth(idx)
+                        if await loc.is_visible(timeout=300):
+                            row_txt = (await loc.inner_text(timeout=300) or "").strip()
+                            if not _row_text_allowed(row_txt):
+                                continue
+                            await loc.scroll_into_view_if_needed()
+                            await loc.click(force=True)
+                            _emit(cb, f"  ✅ 点击产品: {row_txt or cand}")
+                            await asyncio.sleep(1.2)
+                            return True
                 except Exception:
                     pass
 
@@ -456,12 +490,14 @@ async def _click_product_row(page: Page, product_name: str, cb: ProgressCallback
             });
             const clean = (s) => (s || '').toLowerCase().replace(/[,()\\-–—]/g, ' ').replace(/\\s+/g, ' ').trim();
             const lower = clean(name);
+            const wantAzureEdition = lower.includes('azure edition');
             const matches = visible.filter(a => {
                 const raw = (a.innerText || a.textContent || '').trim();
                 const t = clean(raw);
                 if (!t || t.length < 3 || t.length > 250) return false;
                 if (t === 'software' || t === 'learning' || t === 'roles'
                     || t === 'github' || t === 'overview' || t === 'need help?' || t === 'education') return false;
+                if (t.includes('azure edition') && !wantAzureEdition) return false;
                 return t === lower || t.includes(lower);
             });
             if (matches.length > 0) {

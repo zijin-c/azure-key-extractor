@@ -38,12 +38,13 @@ def parse_vless_url(url: str) -> dict:
 
 
 def parse_socks5_url(url: str) -> dict:
+    from urllib.parse import unquote
     p = urlparse(url)
     return {
         "host": p.hostname or "",
         "port": int(p.port or 1080),
-        "user": p.username or "",
-        "pass": p.password or "",
+        "user": unquote(p.username) if p.username else "",
+        "pass": unquote(p.password) if p.password else "",
     }
 
 
@@ -179,8 +180,12 @@ class XrayProxyChain:
             except Exception:
                 try:
                     self._proc.kill()
+                    self._proc.wait(timeout=5)
                 except Exception:
                     pass
+            if self._proc.poll() is not None:
+                from utils.process_manager import BrowserProcessManager
+                BrowserProcessManager.unregister_driver(self._proc.pid)
             self._proc = None
         if self._cfg_path and os.path.exists(self._cfg_path):
             try:

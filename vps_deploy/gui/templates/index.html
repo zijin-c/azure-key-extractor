@@ -172,21 +172,31 @@ textarea{min-height:240px;font-family:var(--mono);font-size:.74rem;line-height:1
 .log-msg.key{color:var(--cyan);font-weight:700;background:rgba(125,211,252,.06);
   padding:1px 4px;border-radius:3px;border:1px solid rgba(125,211,252,.15)}
 
-/* ── 产品列表 ── */
-.product-list{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
-.product-item{display:flex;align-items:center;gap:8px;padding:7px 11px;
+/* ── 产品列表（2 列紧凑网格） ── */
+.product-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
+@media(max-width:460px){.product-list{grid-template-columns:1fr}}
+.product-item{display:flex;flex-direction:column;gap:3px;padding:7px 9px;margin:0;
   background:var(--surface);border:1px solid var(--border);
-  border-radius:var(--radius-sm);font-size:.76rem;transition:all .25s}
-.product-item.got{border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.04);
+  border-radius:var(--radius-sm);font-size:.74rem;transition:all .2s;min-width:0;cursor:pointer}
+.product-item:hover{border-color:rgba(108,140,255,.35)}
+.product-item.got{border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.05);
   box-shadow:0 0 8px rgba(52,211,153,.1)}
-.product-idx{font-size:.65rem;color:var(--muted);font-weight:700;min-width:16px;
-  font-family:var(--mono)}
-.product-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);
+.product-head{display:flex;align-items:center;gap:6px;min-width:0}
+.product-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);
   flex-shrink:0;transition:all .3s}
 .product-dot.got{background:var(--green);box-shadow:0 0 8px rgba(52,211,153,.7)}
-.product-name{flex:1;color:var(--text);font-size:.74rem}
-.product-key{font-family:var(--mono);font-size:.68rem;color:var(--cyan);
-  letter-spacing:.03em;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.product-name{flex:1;color:var(--text);font-size:.73rem;font-weight:500;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.product-key{font-family:var(--mono);font-size:.63rem;color:var(--muted);
+  letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding-left:20px;line-height:1.25}
+.product-item.got .product-key{color:var(--cyan);font-weight:600}
+.product-actions{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.product-actions button{padding:3px 9px;font-size:.69rem;background:var(--surface);
+  border:1px solid var(--border);border-radius:5px;color:var(--muted);cursor:pointer;
+  font-family:inherit;transition:all .18s}
+.product-actions button:hover{border-color:var(--accent);color:var(--accent)}
+.product-actions button.primary{color:var(--accent)}
 
 /* ── 代理 ── */
 .proxy-row{display:flex;gap:6px;align-items:flex-end}
@@ -213,11 +223,14 @@ textarea{min-height:240px;font-family:var(--mono);font-size:.74rem;line-height:1
 /* ── 结果表格 ── */
 #results-section{margin-top:18px}
 .tbl-wrap{overflow-x:auto;border-radius:var(--radius-sm);border:1px solid var(--border)}
-table{width:100%;border-collapse:collapse;font-size:.76rem;min-width:1100px}
-th{text-align:left;padding:9px 10px;background:var(--surface);font-size:.65rem;
-  font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+table{width:100%;border-collapse:collapse;font-size:.74rem;min-width:1380px}
+th{text-align:left;padding:8px 9px;background:var(--surface);font-size:.64rem;
+  font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);
   border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0;z-index:1}
-td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top;font-size:.74rem}
+td{padding:7px 9px;border-bottom:1px solid var(--border);vertical-align:top;font-size:.73rem}
+.tbl-wrap th:nth-child(1),.tbl-wrap td:nth-child(1){position:sticky;left:0;z-index:2;background:var(--card);min-width:34px}
+.tbl-wrap th:nth-child(2),.tbl-wrap td:nth-child(2){position:sticky;left:34px;z-index:2;background:var(--card);box-shadow:2px 0 6px rgba(0,0,0,.06)}
+.tbl-wrap th:nth-child(1),.tbl-wrap th:nth-child(2){background:var(--surface);z-index:3}
 tr:last-child td{border-bottom:none}
 tr:hover td{background:rgba(108,140,255,.04)}
 .s-ok{color:var(--green);font-weight:600}.s-err{color:var(--red);font-weight:600}
@@ -291,19 +304,23 @@ tr:hover td{background:rgba(108,140,255,.04)}
       <div class="card-title">目标产品 <span id="product-count-label" style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:.7rem">已选 {{ products|length }} 个（共 {{ products|length }} 项）</span></div>
       <div class="product-list">
         {% for p in products %}
-        <div class="product-item" id="prod-{{ loop.index0 }}">
-          <input type="checkbox" class="product-cb" data-idx="{{ loop.index0 }}" checked
-            onchange="updateProductCount()" style="accent-color:var(--accent);width:15px;height:15px;cursor:pointer;flex-shrink:0">
-          <span class="product-idx">{{ loop.index }}</span>
-          <div class="product-dot" id="dot-{{ loop.index0 }}"></div>
-          <div class="product-name">{{ product_short[p] }}</div>
-          <div class="product-key" id="key-{{ loop.index0 }}" title="—">—</div>
-        </div>
+        <label class="product-item" id="prod-{{ loop.index0 }}" title="{{ p }}">
+          <div class="product-head">
+            <input type="checkbox" class="product-cb" data-idx="{{ loop.index0 }}" checked
+              onchange="updateProductCount()" style="accent-color:var(--accent);width:14px;height:14px;cursor:pointer;flex-shrink:0">
+            <div class="product-dot" id="dot-{{ loop.index0 }}"></div>
+            <div class="product-name">{{ product_short[p] }}</div>
+          </div>
+          <div class="product-key" id="key-{{ loop.index0 }}" title="未提取">—</div>
+        </label>
         {% endfor %}
       </div>
-      <div style="display:flex;gap:8px;margin-bottom:10px">
-        <button onclick="selectAllProducts(true)" style="padding:3px 10px;font-size:.7rem;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--accent);cursor:pointer;font-family:inherit">全选</button>
-        <button onclick="selectAllProducts(false)" style="padding:3px 10px;font-size:.7rem;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--muted);cursor:pointer;font-family:inherit">全不选</button>
+      <div class="product-actions">
+        <button class="primary" onclick="selectAllProducts(true)">全选</button>
+        <button onclick="selectAllProducts(false)">全不选</button>
+        <button onclick="selectProductGroup('std')">仅 Std</button>
+        <button onclick="selectProductGroup('dc')">仅 DC</button>
+        <button onclick="selectProductGroup('office')">Office/Win11</button>
       </div>
 
       <div class="toggle-row">
@@ -816,6 +833,15 @@ function selectAllProducts(checked){
   document.querySelectorAll('.product-cb').forEach(cb=>{cb.checked=checked;});
   updateProductCount();
 }
+function selectProductGroup(group){
+  document.querySelectorAll('.product-cb').forEach((cb,i)=>{
+    const name=(PRODUCTS[i]||'').toLowerCase();
+    if(group==='std') cb.checked=name.includes('windows server')&&name.includes('standard');
+    else if(group==='dc') cb.checked=name.includes('windows server')&&name.includes('datacenter');
+    else if(group==='office') cb.checked=!name.includes('windows server');
+  });
+  updateProductCount();
+}
 
 // ── 账号统计 ───────────────────────────────────────────────
 const _LBL_ACC=`(?:账[号戶]|帳[号戶]|邮箱|郵箱|用户名|用戶名|账户|帳戶|account|email|user(?:name)?|登录?名?|登錄?名?)`;
@@ -1061,7 +1087,9 @@ function applyTaskStatus(status){
 function resetProductDots(){
   PRODUCTS.forEach((_,i)=>{
     document.getElementById('dot-'+i).className='product-dot';
-    document.getElementById('key-'+i).textContent='—';
+    const keyEl=document.getElementById('key-'+i);
+    keyEl.textContent='—';
+    keyEl.title='未提取';
     document.getElementById('prod-'+i).classList.remove('got');
   });
 }
@@ -1091,7 +1119,13 @@ async function syncCurrentResults(){
       if(lastOk){
         PRODUCTS.forEach((p,i)=>{
           const key=lastOk.keys[p];
-          if(key){document.getElementById('dot-'+i).className='product-dot got';document.getElementById('key-'+i).textContent=key;document.getElementById('prod-'+i).classList.add('got');}
+          if(key){
+            document.getElementById('dot-'+i).className='product-dot got';
+            const keyEl=document.getElementById('key-'+i);
+            keyEl.textContent=key;
+            keyEl.title=key;
+            document.getElementById('prod-'+i).classList.add('got');
+          }
         });
       }
       await loadServerHistory();
