@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Azure Education Key 提取工具</title>
 <script src="{{ url_for('static', filename='session.js') }}" data-user-id="{{ user_id }}"></script>
 <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -263,6 +263,120 @@ tr:hover td{background:rgba(108,140,255,.04)}
 .toast.err{border-color:rgba(248,113,113,.4);color:var(--red)}
 .toast.info{border-color:rgba(108,140,255,.4);color:var(--accent)}
 @keyframes toastIn{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:none}}
+
+/* ── 通用交互 & 辅助类 ── */
+button,a,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.topbar-brand{display:flex;align-items:center;gap:14px;min-width:0}
+.topbar-title-wrap{min-width:0}
+.topbar-right-group{display:flex;align-items:center;gap:10px}
+.icon-btn{width:36px;height:36px;border:1px solid var(--border);background:var(--surface);
+  border-radius:10px;font-size:1rem;cursor:pointer;color:var(--text);transition:all .2s;
+  display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.icon-btn:hover{border-color:var(--accent)}
+.user-chip{font-size:.8rem;color:var(--muted);padding:5px 10px;border:1px solid var(--border);
+  border-radius:8px;white-space:nowrap}
+.admin-link{font-size:.8rem;color:var(--accent);text-decoration:none;white-space:nowrap;
+  padding:5px 10px;border:1px solid rgba(108,140,255,.25);border-radius:8px;background:rgba(108,140,255,.06)}
+.mode-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mode-option{display:flex;align-items:center;gap:8px;padding:10px 12px;margin:0;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
+  cursor:pointer;font-size:.78rem;transition:border-color .2s,background .2s}
+.mode-option:has(input:checked){border-color:var(--accent);background:rgba(108,140,255,.08)}
+.progress-meta{display:flex;align-items:center;gap:12px;font-size:.72rem;color:var(--muted);
+  margin-top:4px;flex-wrap:wrap}
+.tbl-scroll-hint{display:none;font-size:.7rem;color:var(--muted);margin-bottom:6px;text-align:right}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9000;
+  align-items:center;justify-content:center;padding:16px}
+.modal-box{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);
+  padding:28px 32px;width:100%;max-width:560px;max-height:80vh;overflow-y:auto;box-shadow:var(--shadow)}
+
+/* ── 移动端底部快捷导航（桌面端隐藏） ── */
+.mobile-nav{display:none}
+
+/* ── 移动端响应式优化 ── */
+@media(max-width:768px){
+  .wrapper{padding:10px 10px calc(74px + env(safe-area-inset-bottom,0px))}
+  nav.topbar{flex-wrap:wrap;padding:12px 14px;gap:10px;margin-bottom:12px;border-radius:12px}
+  .topbar-brand{flex:1 1 100%;gap:10px}
+  .logo{width:38px;height:38px;font-size:19px;border-radius:10px}
+  nav.topbar h1{font-size:1.05rem;line-height:1.25}
+  nav.topbar p{font-size:.7rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar-right{width:100%;margin-left:0;padding-top:8px;border-top:1px solid var(--border);
+    justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .topbar-right-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  #mode-badge{padding:4px 10px;font-size:.68rem}
+  .user-chip{font-size:.74rem;padding:4px 8px}
+  .admin-link{font-size:.74rem;padding:4px 9px}
+  .icon-btn,#theme-btn{width:36px;height:36px}
+  .grid{gap:12px}
+  .card{padding:14px 12px;border-radius:10px}
+  .card:hover{box-shadow:none}
+  .card-title{margin-bottom:10px;flex-wrap:wrap}
+  textarea,input[type=text],input[type=password],input[type=number]{
+    font-size:16px !important;padding:10px 12px}
+  textarea{min-height:150px;line-height:1.5}
+  #proxy-input{min-height:72px}
+  .toggle-row{margin:12px 0}
+  .toggle{width:44px;height:24px}
+  .slider::before{width:18px;height:18px}
+  .toggle input:checked+.slider::before{transform:translateX(20px)}
+  .product-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .product-item{padding:8px 8px}
+  .product-name{font-size:.74rem}
+  .product-key{font-size:.62rem;padding-left:18px}
+  .product-actions{gap:6px}
+  .product-actions button{padding:6px 10px;font-size:.74rem;border-radius:6px}
+  .proxy-row button{min-height:40px;padding:8px 12px;font-size:.8rem}
+  .btn-row{gap:8px;margin-top:10px}
+  .btn{min-height:44px;padding:11px 14px;font-size:.92rem}
+  .stats{margin-top:12px;gap:8px}
+  .stat{padding:10px 6px}
+  .stat-val{font-size:1.35rem}
+  .status-bar{flex-wrap:wrap;gap:6px 10px;padding:9px 11px;font-size:.76rem}
+  #current-account{margin-left:0 !important;max-width:100%;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .log-toolbar{gap:6px}
+  .log-toolbar select,.log-toolbar button{min-height:36px;padding:6px 10px;font-size:.78rem}
+  .log-count{margin-left:auto}
+  #log{height:360px;min-height:260px;max-height:58vh;padding:10px;font-size:.74rem;
+    -webkit-overflow-scrolling:touch}
+  .log-line{gap:6px}
+  .log-ts{min-width:48px;font-size:.64rem}
+  .log-msg{font-size:.72rem;word-break:break-word;overflow-wrap:anywhere}
+  #results-section{margin-top:12px}
+  .tbl-scroll-hint{display:block}
+  .tbl-wrap{-webkit-overflow-scrolling:touch}
+  table{min-width:960px}
+  .tbl-wrap th:nth-child(1),.tbl-wrap td:nth-child(1),
+  .tbl-wrap th:nth-child(2),.tbl-wrap td:nth-child(2){position:static;box-shadow:none}
+  .email-cell{max-width:170px}
+  .tbl-actions{gap:6px}
+  .btn-action{padding:8px 12px;font-size:.78rem;flex:1 1 auto;text-align:center}
+  .modal-box{padding:20px 18px;max-height:85dvh}
+  #toast-container{top:12px;left:12px;right:12px}
+  .toast{max-width:none;width:100%;text-align:center}
+  .mobile-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
+    position:fixed;left:0;right:0;bottom:0;z-index:8000;
+    padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));
+    background:var(--surface);border-top:1px solid var(--border);
+    box-shadow:0 -4px 18px rgba(0,0,0,.08);backdrop-filter:blur(14px)}
+  .mobile-nav button{display:flex;align-items:center;justify-content:center;gap:5px;
+    min-height:40px;border:1px solid var(--border);border-radius:10px;
+    background:var(--card);color:var(--text);font-family:inherit;font-size:.82rem;
+    font-weight:600;cursor:pointer;transition:all .18s}
+  .mobile-nav button.active{border-color:var(--accent);color:var(--accent);
+    background:rgba(108,140,255,.1)}
+}
+@media(max-width:520px){
+  .mode-grid{grid-template-columns:1fr;gap:8px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:480px){
+  nav.topbar p{display:none}
+}
+@media(max-width:359px){
+  .product-list{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -280,26 +394,32 @@ tr:hover td{background:rgba(108,140,255,.04)}
 <div class="wrapper">
 
 <nav class="topbar">
-  <div class="logo">🔑</div>
-  <div>
-    <h1>Azure Education Key 提取工具</h1>
-    <p>自动登录 Azure for Students → 提取 {{ products|length }} 个产品 License Key → Excel 导出</p>
+  <div class="topbar-brand">
+    <div class="logo">🔑</div>
+    <div class="topbar-title-wrap">
+      <h1>Azure Education Key 提取工具</h1>
+      <p>自动登录 Azure for Students → 提取 {{ products|length }} 个产品 License Key → Excel 导出</p>
+    </div>
   </div>
   <div class="topbar-right">
-    {% if is_admin %}
-    <a href="{{ url_for('admin_page') }}" style="font-size:.8rem;color:var(--accent);text-decoration:none;white-space:nowrap">管理后台</a>
-    {% endif %}
-    <span id="mode-badge" class="idle">检查状态…</span>
-    <span style="font-size:.8rem;color:var(--muted);padding:5px 10px;border:1px solid var(--border);border-radius:8px">👤 {{ username }}</span>
-    <button onclick="openUserPanel()" title="个人设置" style="width:36px;height:36px;border:1px solid var(--border);background:var(--surface);border-radius:10px;font-size:1rem;cursor:pointer;color:var(--text);transition:all .2s">⚙️</button>
-    <button id="theme-btn" onclick="toggleTheme()" title="切换主题">☀️</button>
-    <button onclick="doLogout()" title="退出登录" style="width:36px;height:36px;border:1px solid var(--border);background:var(--surface);border-radius:10px;font-size:1rem;cursor:pointer;color:var(--text);transition:all .2s">🚪</button>
+    <div class="topbar-right-group">
+      <span id="mode-badge" class="idle">检查状态…</span>
+      <span class="user-chip">👤 {{ username }}</span>
+    </div>
+    <div class="topbar-right-group">
+      {% if is_admin %}
+      <a href="{{ url_for('admin_page') }}" class="admin-link">管理后台</a>
+      {% endif %}
+      <button class="icon-btn" onclick="openUserPanel()" title="个人设置">⚙️</button>
+      <button id="theme-btn" class="icon-btn" onclick="toggleTheme()" title="切换主题">☀️</button>
+      <button class="icon-btn" onclick="doLogout()" title="退出登录">🚪</button>
+    </div>
   </div>
 </nav>
 
 <div class="grid">
   <!-- 左侧控制面板 -->
-  <div>
+  <div id="control-section">
     <div class="card" style="margin-bottom:14px">
       <div class="card-title">目标产品 <span id="product-count-label" style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:.7rem">已选 {{ products|length }} 个（共 {{ products|length }} 项）</span></div>
       <div class="product-list">
@@ -365,16 +485,16 @@ tr:hover td{background:rgba(108,140,255,.04)}
         <label style="font-weight:600;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:6px">
           🎯 任务模式选择
         </label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;font-size:.78rem">
-            <input type="radio" name="run-mode" value="azure_student" checked style="accent-color:var(--accent);width:16px;height:16px">
+        <div class="mode-grid">
+          <label class="mode-option">
+            <input type="radio" name="run-mode" value="azure_student" checked style="accent-color:var(--accent);width:16px;height:16px;flex-shrink:0">
             <div>
               <div style="font-weight:600;color:var(--text)">Azure 学生认证 + Key 提取</div>
               <div style="font-size:.68rem;color:var(--muted);margin-top:2px">自动填表/认证注册并提取</div>
             </div>
           </label>
-          <label style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);cursor:pointer;font-size:.78rem">
-            <input type="radio" name="run-mode" value="direct_ms" style="accent-color:var(--accent);width:16px;height:16px">
+          <label class="mode-option">
+            <input type="radio" name="run-mode" value="direct_ms" style="accent-color:var(--accent);width:16px;height:16px;flex-shrink:0">
             <div>
               <div style="font-weight:600;color:var(--accent)">微软账号 Key 直提</div>
               <div style="font-size:.68rem;color:var(--muted);margin-top:2px">免 Azure 认证，直登 Portal 提取</div>
@@ -399,7 +519,7 @@ tr:hover td{background:rgba(108,140,255,.04)}
   </div>
 
   <!-- 右侧日志 -->
-  <div class="log-wrap">
+  <div class="log-wrap" id="log-section">
     <div class="status-bar">
       <div class="dot" id="status-dot"></div>
       <span id="status-text">空闲</span>
@@ -414,7 +534,7 @@ tr:hover td{background:rgba(108,140,255,.04)}
       <div class="progress-wrap" id="progress-wrap">
         <div class="progress-bar" id="progress-bar"></div>
       </div>
-      <div style="display:flex;align-items:center;gap:12px;font-size:.72rem;color:var(--muted);margin-top:4px">
+      <div class="progress-meta">
         <span id="progress-stats">📊 0 / 0</span>
         <span>✅ <span id="progress-ok">0</span> 成功</span>
         <span>❌ <span id="progress-fail">0</span> 失败</span>
@@ -450,6 +570,7 @@ tr:hover td{background:rgba(108,140,255,.04)}
       <button class="btn-action red" onclick="clearHistory()">🗑 清除历史</button>
     </div>
     <p style="font-size:.72rem;color:var(--muted);margin:8px 0 12px">列表最多显示最近 500 条；导出包含当前用户全部已保存的成功或失败记录，清除历史后不再导出。</p>
+    <div class="tbl-scroll-hint">← 左右滑动查看完整表格 →</div>
     <div class="tbl-wrap">
       <table>
         <thead>
@@ -475,9 +596,16 @@ tr:hover td{background:rgba(108,140,255,.04)}
 
 <div id="toast-container"></div>
 
+<!-- 移动端底部快捷导航 -->
+<nav class="mobile-nav" aria-label="快捷导航">
+  <button type="button" class="active" data-target="control-section" onclick="jumpToSection('control-section',this)">🎛 配置</button>
+  <button type="button" data-target="log-section" onclick="jumpToSection('log-section',this)">📜 日志</button>
+  <button type="button" data-target="results-section" onclick="jumpToSection('results-section',this)">📊 结果</button>
+</nav>
+
 <!-- 用户/管理面板弹窗 -->
-<div id="user-panel-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9000;display:none;align-items:center;justify-content:center" onclick="if(event.target===this)closeUserPanel()">
-  <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);padding:28px 32px;width:100%;max-width:560px;max-height:80vh;overflow-y:auto;box-shadow:var(--shadow)">
+<div id="user-panel-overlay" class="modal-overlay" onclick="if(event.target===this)closeUserPanel()">
+  <div class="modal-box">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
       <h3 style="font-size:1.1rem;font-weight:700" id="panel-title">个人设置</h3>
       <button onclick="closeUserPanel()" style="background:none;border:none;font-size:1.3rem;cursor:pointer;color:var(--muted)">✕</button>
@@ -1330,6 +1458,17 @@ function openUserPanel(){
 }
 function closeUserPanel(){
   document.getElementById('user-panel-overlay').style.display='none';
+}
+
+function jumpToSection(id, btn){
+  const el = document.getElementById(id);
+  if (!el || getComputedStyle(el).display === 'none') {
+    showToast('当前暂无提取结果', 'info', 1800);
+    return;
+  }
+  document.querySelectorAll('.mobile-nav button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function changeMyPassword(){
