@@ -958,6 +958,8 @@ def _parse_accounts(raw: str) -> list[Account]:
       3. edu邮箱 空格 密码
       4. 账号: edu邮箱 密码: xxxx          (中/英文标签，单行)
       5. 账号: edu邮箱\n密码: xxxx          (中/英文标签，跨行)
+      6. 邮箱----密码----TOTP密钥
+      7. 邮箱----密码----辅助邮箱----收件URL（含 JWT，用于微软登录验证码）
     注释行以 # 开头会被忽略。
     """
     accounts: list[Account] = []
@@ -992,15 +994,29 @@ def _parse_accounts(raw: str) -> list[Account]:
             # 跨行情况：先收集本块所有标签
             continue
         if "----" in line:
-            parts = [p.strip() for p in line.split("----") if p.strip()]
+            # 第 4 段是接码 URL（JWT 里可能含连字符），最多切 3 刀，剩余整段保留。
+            parts = [p.strip() for p in line.split("----", 3) if p.strip()]
         elif "\t" in line:
             parts = [p.strip() for p in line.split("\t") if p.strip()]
         else:
             parts = [p.strip() for p in line.split() if p.strip()]
         if len(parts) < 2:
             continue
-        totp = parts[2] if len(parts) >= 3 else ""
-        accounts.append(Account(email=parts[0], password=parts[1], totp_secret=totp))
+        totp = ""
+        recovery_email = ""
+        recovery_inbox_url = ""
+        if len(parts) >= 3:
+            third = parts[2]
+            if "@" in third:
+                recovery_email = third
+                if len(parts) >= 4 and parts[3].startswith(("http://", "https://")):
+                    recovery_inbox_url = parts[3]
+            else:
+                totp = third
+        accounts.append(Account(
+            email=parts[0], password=parts[1], totp_secret=totp,
+            recovery_email=recovery_email, recovery_inbox_url=recovery_inbox_url,
+        ))
 
     # 跨行 "账号:xxx\n密码:xxx" 兜底解析
     pending_email: str | None = None

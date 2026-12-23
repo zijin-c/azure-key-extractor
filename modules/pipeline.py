@@ -33,6 +33,7 @@ import config
 from modules.azure_login import do_azure_login, LoginNetworkError, EmailInputTimeoutError, AzureCaptchaError
 from modules.azure_signup import fill_azure_profile_form, SheerIDVerificationError
 from modules.key_extractor import extract_all_keys, PortalLoadError, AzureRiskBlockedError
+from modules.ms_http_login import HttpMsLogin
 from utils.fingerprint import new_fingerprint_context, warmup_static_cache
 from utils.traffic_diagnostics import proxy_report_lines
 from utils.xray_proxy import XrayProxyChain
@@ -68,9 +69,11 @@ class ProxyRotator:
 # ── 数据类 ────────────────────────────────────────────────────
 @dataclass
 class Account:
-    email:       str   # edu 邮箱/微软账号邮箱
-    password:    str
-    totp_secret: str = ""
+    email:              str   # edu 邮箱/微软账号邮箱
+    password:           str
+    totp_secret:        str = ""
+    recovery_email:     str = ""   # 微软登录辅助邮箱（Verify your email 收码地址）
+    recovery_inbox_url: str = ""   # 该辅助邮箱的网页收件地址（含 JWT）
 
 
 
@@ -506,6 +509,31 @@ async def process_account(
         else:
             _emit(cb, "  🖥️  直连模式（无代理）")
 
+        # 登录优先走纯 HTTP：比浏览器少一次完整 OAuth 页面交互。
+        # 成功后只把 cookie 注入浏览器，后续学生认证/Key 提取完全沿用原流程。
+        http_cookies = None
+        if config.MS_HTTP_LOGIN:
+            proxy_url = (proxy_config or {}).get("server")
+            try:
+                _emit(cb, "  ⚡ 尝试纯 HTTP 微软登录...")
+                http_login = HttpMsLogin(
+                    account.email, account.password, cb=cb, proxy=proxy_url,
+                    recovery_email=account.recovery_email,
+                    recovery_inbox_url=account.recovery_inbox_url,
+                )
+                final_resp = await http_login.run_async()
+                final_url = (final_resp.url or "").lower()
+                if "signup.azure.com" not in final_url or "/api/user/login" in final_url:
+                    raise RuntimeError(
+                        f"HTTP 登录未落到 signup.azure.com 会话: "
+                        f"{final_resp.status_code} {final_resp.url[:120]}"
+                    )
+                http_cookies = http_login.pw_cookies()
+                _emit(cb, f"  ✅ HTTP 登录完成，待注入 {len(http_cookies)} 个 cookie")
+            except Exception as exc:
+                _emit(cb, f"  ⚠️ HTTP 登录失败，回退浏览器登录: {str(exc)[:160]}")
+                http_cookies = None
+
         # 启动浏览器
         pw = await async_playwright().start()
         driver_pid = get_playwright_driver_pid(pw)
@@ -573,15 +601,36 @@ async def process_account(
         except Exception:
             pass
 
+        http_login_ok = False
+        if http_cookies:
+            injected = 0
+            for cookie in http_cookies:
+                try:
+                    await ctx.add_cookies([cookie])
+                    injected += 1
+                except Exception:
+                    continue
+            if injected:
+                http_login_ok = True
+                _emit(cb, f"  🍪 已注入 {injected}/{len(http_cookies)} 个 HTTP 登录 cookie")
+            else:
+                _emit(cb, "  ⚠️ HTTP cookie 全部注入失败，回退浏览器登录")
+
         if mode == "direct_ms":
             # ── 微软账号直提模式：跳过学生认证填表，直接登录 Education Software 页面 ──
             _emit(cb, "  ⚡ 模式: 微软账号 Key 直提（免 Azure 认证）")
-            totp_secret = await do_azure_login(
-                page, ctx, account.email, account.password, cb,
-                target_url=config.AZURE_EDU_SOFTWARE_URL,
-                existing_totp_secret=account.totp_secret,
-                proxy_ctrl=proxy_ctrl,
-            )
+            if http_login_ok:
+                totp_secret = account.totp_secret or ""
+                _emit(cb, "  ⚡ 使用 HTTP 登录会话，跳过浏览器登录")
+            else:
+                totp_secret = await do_azure_login(
+                    page, ctx, account.email, account.password, cb,
+                    target_url=config.AZURE_EDU_SOFTWARE_URL,
+                    existing_totp_secret=account.totp_secret,
+                    proxy_ctrl=proxy_ctrl,
+                    recovery_email=account.recovery_email,
+                    recovery_inbox_url=account.recovery_inbox_url,
+                )
             _emit(cb, "  🔑 登录就绪，直接提取 6 个目标产品的 Key...")
             keys, totp_secret = await extract_all_keys(page, ctx, totp_secret, account.email, cb, proxy_str=proxy_str, proxy_ctrl=proxy_ctrl, keys_out=keys, on_key=_save_key_checkpoint)
             if totp_secret:
@@ -604,12 +653,18 @@ async def process_account(
             return result
 
         # ── 步骤1: Azure 登录 (Azure 学生认证模式) ─────────────
-        totp_secret = await do_azure_login(
-            page, ctx, account.email, account.password, cb,
-            target_url=getattr(config, "AZURE_SIGNUP_LOGIN_URL", config.AZURE_SIGNUP_URL),
-            existing_totp_secret=account.totp_secret,
-            proxy_ctrl=proxy_ctrl,
-        )
+        if http_login_ok:
+            totp_secret = account.totp_secret or ""
+            _emit(cb, "  ⚡ 使用 HTTP 登录会话，跳过浏览器登录")
+        else:
+            totp_secret = await do_azure_login(
+                page, ctx, account.email, account.password, cb,
+                target_url=getattr(config, "AZURE_SIGNUP_LOGIN_URL", config.AZURE_SIGNUP_URL),
+                existing_totp_secret=account.totp_secret,
+                proxy_ctrl=proxy_ctrl,
+                recovery_email=account.recovery_email,
+                recovery_inbox_url=account.recovery_inbox_url,
+            )
         if totp_secret:
             account.totp_secret = totp_secret
             save_totp_cache(account.email, totp_secret)

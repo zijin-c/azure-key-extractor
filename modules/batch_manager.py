@@ -48,7 +48,9 @@ def _account_to_dict(a: Account) -> dict:
     return {
         "email": a.email,
         "password": a.password,
-        "totp_secret": getattr(a, "totp_secret", "") or ""
+        "totp_secret": getattr(a, "totp_secret", "") or "",
+        "recovery_email": getattr(a, "recovery_email", "") or "",
+        "recovery_inbox_url": getattr(a, "recovery_inbox_url", "") or "",
     }
 
 
@@ -56,7 +58,9 @@ def _dict_to_account(d: dict) -> Account:
     return Account(
         email=d.get("email", ""),
         password=d.get("password", ""),
-        totp_secret=d.get("totp_secret", "") or ""
+        totp_secret=d.get("totp_secret", "") or "",
+        recovery_email=d.get("recovery_email", "") or "",
+        recovery_inbox_url=d.get("recovery_inbox_url", "") or "",
     )
 
 

@@ -31,6 +31,14 @@ from playwright.async_api import Page, BrowserContext, TimeoutError as PWTimeout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
+from modules.aux_email_binding import (
+    bind_aux_email_for_login,
+    emit_aux_mailbox,
+    is_aux_email_prompt,
+    is_email_verify_prompt,
+    stored_aux_email,
+    verify_email_with_aux,
+)
 from utils.captcha_detector import check_captcha_present
 from utils.human_action import (
     human_bezier_move,
@@ -1654,14 +1662,23 @@ async def do_azure_login(
     target_url: str | None = None,
     existing_totp_secret: str = "",
     proxy_ctrl: Optional[Any] = None,
+    recovery_email: str = "",
+    recovery_inbox_url: str = "",
 ) -> str:
     """
     完整 Azure 微软账号登录流程。
     支持自定义目标入口 URL (如直接打开 Education Software)，
     支持已有 TOTP 密钥自动填码，并可自动完成新 MFA 注册。
+    recovery_email / recovery_inbox_url 来自账号输入行，用于登录时的辅助邮箱验证。
     返回 totp_secret（若触发了 MFA 注册）或原始 secret。
     """
     _emit(cb, f"  🔑 开始微软账号登录: {ms_email}")
+    recovery_email = (recovery_email or "").strip()
+    recovery_inbox_url = (recovery_inbox_url or "").strip()
+    if recovery_email:
+        emit_aux_mailbox(ms_email, cb, recovery_email, recovery_inbox_url)
+    elif stored_aux_email(ms_email):
+        emit_aux_mailbox(ms_email, cb, inbox_url=recovery_inbox_url)
     totp_secret = existing_totp_secret or (get_cached_totp(ms_email) if ms_email else "")
     if totp_secret and not existing_totp_secret:
         _emit(cb, f"  💾 从本地持久化缓存载入历史 2FA 密钥: {totp_secret[:4]}***")
@@ -1830,6 +1847,20 @@ async def do_azure_login(
             else:
                 no_password_polls = 0
 
+            # 微软可能跳过密码直接要求验证辅助邮箱（已绑定辅助邮箱的账号常见）。
+            # 这里先退出密码等待，交给后面的辅助邮箱分支接管。
+            if not password_submitted:
+                try:
+                    wait_body = (await page.locator("body").inner_text(timeout=500)).lower()
+                except Exception:
+                    wait_body = ""
+                if wait_body and (
+                    is_email_verify_prompt(wait_body)
+                    or is_aux_email_prompt(wait_body, page.url.lower())
+                ):
+                    _emit(cb, "  📮 微软跳过密码，直接进入辅助邮箱验证页")
+                    break
+
             # 已有有效登录会话时可能完全不出现密码框。
             if (
                 not password_submitted
@@ -1860,6 +1891,8 @@ async def do_azure_login(
     login_last_snapshot = ""
     login_last_change = asyncio.get_event_loop().time()
     login_refresh_count = 0
+    aux_verify_attempts = 0
+    aux_bind_attempts = 0
 
     for attempt in range(60):
         await asyncio.sleep(0.5)
@@ -1884,6 +1917,86 @@ async def do_azure_login(
             if ms_email and totp_secret:
                 save_totp_cache(ms_email, totp_secret)
             raise AzureCaptchaError(f"触发 Azure 人机拼图验证 ({cap_msg})", totp=totp_secret)
+
+        # 0. 辅助邮箱登录中间页：安全信息确认 / passkey / Add email / Verify your email
+        aux_address = (recovery_email or stored_aux_email(ms_email) or "").strip()
+        if ("is your security info still accurate" in body_lower
+                or "security info still accurate" in body_lower
+                or "安全信息是否仍然准确" in body or "安全信息是否仍然正确" in body
+                or "安全信息仍是最新的吗" in body or "安全信息是否仍为最新" in body):
+            if await _click_first_visible(page, [
+                "input#iLooksGood",
+                "input[value*='Looks good']",
+                "button:has-text('Looks good')",
+                "button:has-text('看起来不错')",
+                "button:has-text('确认')",
+                "button:has-text('继续')",
+            ], timeout=1500):
+                _emit(cb, "  ✅ 已确认安全信息仍然有效（Looks good!）")
+                await asyncio.sleep(0.8)
+                continue
+
+        if "/fido/" in url_lower or ("passkey" in body_lower and any(
+                k in body_lower for k in ("set up a passkey", "create a passkey", "add a passkey",
+                                          "set up passkey", "passkey setup", "设置通行密钥"))):
+            if not await _click_first_visible(page, [
+                "button:has-text('Not now')",
+                "button:has-text('Skip')",
+                "button:has-text('Cancel')",
+                "button:has-text('No thanks')",
+                "a:has-text('Not now')",
+                "a:has-text('Skip')",
+                "button:has-text('暂不')",
+                "button:has-text('跳过')",
+                "button:has-text('取消')",
+                "button:has-text('以后再说')",
+            ], timeout=1500):
+                try:
+                    await page.reload(wait_until="domcontentloaded", timeout=20000)
+                except Exception:
+                    pass
+            _emit(cb, "  ⏭️ 已跳过通行密钥（passkey）页面")
+            await asyncio.sleep(0.8)
+            continue
+
+        if is_aux_email_prompt(body_lower, url_lower):
+            if aux_bind_attempts >= 2:
+                raise RuntimeError(f"辅助邮箱绑定被反复要求重试（{aux_bind_attempts} 次），终止登录: {ms_email}")
+            aux_bind_attempts += 1
+            _emit(cb, "  📧 微软要求绑定辅助邮箱，开始自动 Add email 流程...")
+            bound = await bind_aux_email_for_login(page, ms_email, cb, address=aux_address)
+            if bound:
+                aux_address = bound
+                recovery_email = bound
+                emit_aux_mailbox(ms_email, cb, bound)
+            continue
+
+        if is_email_verify_prompt(body_lower):
+            if not aux_address:
+                raise RuntimeError(
+                    "微软登录要求验证辅助邮箱，但账号未提供辅助邮箱；"
+                    "请使用 邮箱----密码----辅助邮箱----接码URL 的账号格式"
+                )
+            if aux_verify_attempts >= 2:
+                raise RuntimeError(f"邮箱二次验证被反复要求重试（{aux_verify_attempts} 次），终止登录: {ms_email}")
+            aux_verify_attempts += 1
+            await verify_email_with_aux(
+                page, ms_email, cb, address=aux_address, inbox_url=recovery_inbox_url
+            )
+            continue
+
+        # 验证方式选择页：没有 TOTP 时直接选 Email，交给 Verify your email 分支
+        if not totp_secret and aux_address and any(
+                k in body_lower for k in ("verify your identity", "verify it's you", "验证你的身份", "验证身份")):
+            if await _click_first_visible(page, [
+                "div[data-value='Email']",
+                "div#tile_SAOTCS_Email",
+                "div#tile_SAOTCC_Email",
+                "div#iProofEmail",
+            ], timeout=500):
+                _emit(cb, "  📩 选择辅助邮箱验证码方式")
+                await asyncio.sleep(1.0)
+                continue
 
         if ("password is incorrect" in body_lower or "incorrect password" in body_lower or
                 "account or password is incorrect" in body_lower or "your account has been locked" in body_lower or

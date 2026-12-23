@@ -470,12 +470,13 @@ button,a,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent
       </div>
 
       <div class="field">
-        <label>账号列表（每行：edu邮箱 [TAB/空格/----] 密码）
+        <label>账号列表（每行：edu邮箱 [TAB/空格/----] 密码 [---- 辅助邮箱 ---- 收件URL]）
           <span id="acc-count" style="float:right;color:var(--cyan);font-size:.68rem">0 个账号</span>
         </label>
-        <textarea id="accounts" placeholder="# 每行一个账号:&#10;student@university.edu	password123&#10;mhernandez261@liberty.edu  Nuun/974j-Z^&#10;&#10;# 或 ---- 分隔:&#10;jjackson663@liberty.edu----PassWord123&#10;&#10;# 或带标签（中/英文皆可）:&#10;账号: jthomas655@liberty.edu 密码: kk-!tpkY6y27&#10;账号: jjones1312@liberty.edu&#10;密码: SomePass!23"></textarea>
+        <textarea id="accounts" placeholder="# 每行一个账号:&#10;student@university.edu	password123&#10;mhernandez261@liberty.edu  Nuun/974j-Z^&#10;&#10;# 或 ---- 分隔:&#10;jjackson663@liberty.edu----PassWord123&#10;&#10;# 已绑定辅助邮箱的微软账号（登录时用辅助邮箱收验证码）:&#10;account@hotmail.com----PassWord123----aux@667879.xyz----https://mail.667879.xyz/?jwt=...&#10;&#10;# 或带标签（中/英文皆可）:&#10;账号: jthomas655@liberty.edu 密码: kk-!tpkY6y27&#10;账号: jjones1312@liberty.edu&#10;密码: SomePass!23"></textarea>
         <div class="hint">
           <b>格式：</b><code>邮箱 TAB 密码</code> 或 <code>邮箱----密码</code> 或 <code>邮箱 空格 密码</code><br>
+          <b>辅助邮箱：</b><code>邮箱----密码----辅助邮箱----收件URL</code>；收件 URL 可省略，走服务器端管理接口取码<br>
           <b>带标签：</b><code>账号: xxx 密码: yyy</code>（中英文标签均可，可单行或跨行）<br>
           <b>注意：</b>邮箱即 Azure 登录账号
         </div>
