@@ -328,7 +328,9 @@ class HttpMsLogin:
                 sent = True
                 break
             # 206 = 同账号验证码还在冷却/频控，等一会儿再试一次，不反复打
-            time.sleep(60)
+            if attempt < 2:
+                self.say("  ⏳ 验证码冷却中，60 秒后重试一次...")
+                time.sleep(60)
         if not sent:
             raise RuntimeError(f"GetOneTimeCode 未放行 (State={state})，验证码冷却中，稍后再试")
         code = asyncio.run(_poll_code(client, address, not_before, 180.0, self.say, page=None))
