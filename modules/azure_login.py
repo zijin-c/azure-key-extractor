@@ -1893,6 +1893,7 @@ async def do_azure_login(
     login_refresh_count = 0
     aux_verify_attempts = 0
     aux_bind_attempts = 0
+    passkey_skip_attempts = 0
 
     for attempt in range(60):
         await asyncio.sleep(0.5)
@@ -1939,23 +1940,50 @@ async def do_azure_login(
         if "/fido/" in url_lower or ("passkey" in body_lower and any(
                 k in body_lower for k in ("set up a passkey", "create a passkey", "add a passkey",
                                           "set up passkey", "passkey setup", "设置通行密钥"))):
-            if not await _click_first_visible(page, [
+            passkey_skip_attempts += 1
+            if passkey_skip_attempts > 5:
+                raise RuntimeError(
+                    f"通行密钥（passkey）页面反复无法跳过，终止登录: {url[:120]}"
+                )
+            clicked = await _click_first_visible(page, [
+                "a#iShowSkip",
+                "a:has-text('Skip for now')",
+                "button:has-text('Skip for now')",
                 "button:has-text('Not now')",
                 "button:has-text('Skip')",
                 "button:has-text('Cancel')",
                 "button:has-text('No thanks')",
+                "button:has-text('Try another way')",
+                "button:has-text('Use your password')",
                 "a:has-text('Not now')",
                 "a:has-text('Skip')",
+                "a:has-text('Try another way')",
+                "a:has-text('Use your password')",
                 "button:has-text('暂不')",
                 "button:has-text('跳过')",
                 "button:has-text('取消')",
                 "button:has-text('以后再说')",
-            ], timeout=1500):
+                "button:has-text('使用密码')",
+                "a:has-text('使用密码')",
+                "[role='button']:has-text('Skip')",
+                "[role='button']:has-text('Not now')",
+                "text=Skip for now",
+                "text=Not now",
+                "text=以后再说",
+                "text=暂不",
+                "text=跳过",
+            ], timeout=1500)
+            if clicked:
+                _emit(cb, "  ⏭️ 已跳过通行密钥（passkey）页面")
+            else:
+                _emit(cb, f"  ⚠️ 未找到 passkey 跳过按钮，直接打开目标页: {url[:100]}")
                 try:
-                    await page.reload(wait_until="domcontentloaded", timeout=20000)
+                    await page.goto(
+                        target_url or config.AZURE_SIGNUP_URL,
+                        wait_until="domcontentloaded", timeout=45000,
+                    )
                 except Exception:
                     pass
-            _emit(cb, "  ⏭️ 已跳过通行密钥（passkey）页面")
             await asyncio.sleep(0.8)
             continue
 

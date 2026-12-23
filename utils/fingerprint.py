@@ -41,6 +41,32 @@ from utils.traffic_diagnostics import HttpSizeDiagnostics, safe_traffic_url
 
 log = logging.getLogger(__name__)
 
+# 微软登录的 passkey 引导页会调用 WebAuthn；无头 Linux 没有平台认证器，
+# 页面可能停在设置页并反复要求。直接让创建/获取失败，推动页面走跳过分支。
+WEBAUTHN_DISABLE_INIT_SCRIPT = """
+(() => {
+  const deny = () => Promise.reject(
+    new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
+  );
+  try {
+    if (navigator.credentials) {
+      Object.defineProperty(navigator.credentials, 'create', {
+        value: deny, configurable: true, writable: false,
+      });
+      Object.defineProperty(navigator.credentials, 'get', {
+        value: deny, configurable: true, writable: false,
+      });
+    }
+  } catch (e) {}
+  try {
+    if (window.PublicKeyCredential) {
+      window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+      window.PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+    }
+  } catch (e) {}
+})();
+"""
+
 # 真实主流桌面屏幕分辨率与几何参数池（宽度, 高度, 任务栏占用高度, 设备像素比, 权重）
 # 参考 BrowserForge / StatCounter 桌面分辨率真实分布，兼容 Win10 (40px) 与 Win11 (48px) 任务栏
 _SCREEN_RESOLUTIONS = [
@@ -2376,6 +2402,7 @@ async def new_fingerprint_context(pw, headless: bool, proxy_config: dict | None,
     ctx._captured_totp_secret = ""
     ctx._cached_totp_for_mfa = ""
     await ctx.add_init_script(build_init_script(fp))
+    await ctx.add_init_script(WEBAUTHN_DISABLE_INIT_SCRIPT)
 
     stats = TrafficStats()
     if enable_save_data:
