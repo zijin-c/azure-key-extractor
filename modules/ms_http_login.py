@@ -20,6 +20,8 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 import config
 from modules.aux_email_binding import (_mail_client, aux_address, _poll_code, _store,
@@ -189,6 +191,17 @@ class HttpMsLogin:
             "Accept-Language": "en-US,en;q=0.9",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         })
+        # 代理出口偶发连接抖动时，只对 GET/HEAD 的建连做有限重试；
+        # POST 不重试，避免验证码/登录提交被重复发送。
+        retry = Retry(
+            total=2, connect=2, read=0, status=0,
+            allowed_methods=frozenset({"GET", "HEAD"}),
+            backoff_factor=0.8,
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retry)
+        self.s.mount("http://", adapter)
+        self.s.mount("https://", adapter)
         # 当前项目的代理统一由本地 DynamicProxyBridge 提供，登录请求复用同一出口。
         if proxy:
             self.s.proxies = {"http": proxy, "https": proxy}

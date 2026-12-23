@@ -70,8 +70,10 @@ def aux_address(ms_email: str) -> str:
 def _mail_client() -> "TempMailClient":
     host = (getattr(config, "TEMP_MAIL_API_HOST", "") or "").strip().rstrip("/")
     auth = (getattr(config, "TEMP_MAIL_ADMIN_AUTH", "") or "").strip()
-    if not host or not auth:
-        raise RuntimeError("未配置 TEMP_MAIL_API_HOST / TEMP_MAIL_ADMIN_AUTH，无法使用辅助邮箱服务")
+    if not host:
+        raise RuntimeError("未配置 TEMP_MAIL_API_HOST，无法使用辅助邮箱服务")
+    if not auth:
+        raise RuntimeError("未配置 TEMP_MAIL_ADMIN_AUTH，无法使用辅助邮箱服务（在 .env 填写后台 x-admin-auth 密码）")
     return TempMailClient(host, auth, _mail_domain())
 
 
