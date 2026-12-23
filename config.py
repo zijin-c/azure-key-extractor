@@ -20,10 +20,6 @@ TEMP_MAIL_ADMIN_AUTH = os.getenv("TEMP_MAIL_ADMIN_AUTH", "").strip()
 TEMP_MAIL_DOMAIN = (os.getenv("TEMP_MAIL_DOMAIN") or "667879.xyz").strip().lower()
 TEMP_MAIL_WEB_URL = (os.getenv("TEMP_MAIL_WEB_URL") or f"https://mail.{TEMP_MAIL_DOMAIN}").strip().rstrip("/")
 
-# 微软登录优先走纯 HTTP（requests），成功后把 cookie 注入浏览器继续后续步骤；
-# HTTP 失败（例如账号要求 TOTP）自动回退到原来的浏览器登录。
-MS_HTTP_LOGIN = (os.getenv("MS_HTTP_LOGIN") or "true").strip().lower() not in ("0", "false", "no", "off")
-
 # ── 浏览器 ───────────────────────────────────────────────────
 HEADLESS = os.getenv("HEADLESS", "false").lower() == "true"
 SLOW_MO  = int(os.getenv("SLOW_MO", "20"))
