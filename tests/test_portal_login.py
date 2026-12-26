@@ -80,6 +80,51 @@ class PortalPageDetection(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(clicked)
         self.assertEqual(await self.page.evaluate("window.nextClicks"), 0)
 
+    async def test_has_software_products_false_when_only_search_and_zero_items(self):
+        await self.show(
+            "https://portal.azure.com/#view/Microsoft_Azure_Education/EducationMenuBlade/~/software",
+            """
+            <input placeholder="Search software">
+            <div>Product category | Operating System</div>
+            <div role="grid"><div role="row"><div role="columnheader">Name</div></div></div>
+            <div>0 Items</div>
+            """,
+        )
+        self.assertFalse(await extractor._has_software_products(self.page))
+
+    async def test_has_software_products_false_when_terms_banner_present(self):
+        await self.show(
+            "https://portal.azure.com/#view/Microsoft_Azure_Education/EducationMenuBlade/~/software",
+            """
+            <div>Please accept the terms here.</div>
+            <input placeholder="Search software">
+            <div>Operating System</div>
+            <div role="grid">
+              <div class="ms-DetailsRow" role="row">
+                <div role="gridcell"><a>Windows Server 2025 Standard</a></div>
+                <div role="gridcell">Windows</div>
+              </div>
+            </div>
+            """,
+        )
+        self.assertFalse(await extractor._has_software_products(self.page))
+
+    async def test_has_software_products_true_when_product_rows_rendered(self):
+        await self.show(
+            "https://portal.azure.com/#view/Microsoft_Azure_Education/EducationMenuBlade/~/software",
+            """
+            <input placeholder="Search software">
+            <div>Operating System</div>
+            <div role="grid">
+              <div class="ms-DetailsRow" role="row">
+                <div role="gridcell"><a>Windows Server 2025 Standard</a></div>
+                <div role="gridcell">Windows</div>
+              </div>
+            </div>
+            """,
+        )
+        self.assertTrue(await extractor._has_software_products(self.page))
+
 
 class PortalLoginFlow(unittest.IsolatedAsyncioTestCase):
     def page(self):
@@ -273,7 +318,7 @@ class PortalLoginFlow(unittest.IsolatedAsyncioTestCase):
             await login._handle_mfa_setup(page, None, existing_secret="")
         self.assertEqual(sleep_new.await_count, 80)
 
-    async def test_terms_flow_switches_software_immediately_and_exits_early_when_search_ready(self):
+    async def test_terms_flow_exits_early_only_when_products_loaded(self):
         page = SimpleNamespace(
             frames=[],
             evaluate=AsyncMock(return_value={"found": False}),
@@ -281,11 +326,38 @@ class PortalLoginFlow(unittest.IsolatedAsyncioTestCase):
         sleep_mock = AsyncMock()
         ensure_mock = AsyncMock(return_value=True)
         with patch.object(extractor, "_ensure_software_blade_active", ensure_mock), \
-             patch.object(extractor, "_has_software_search", AsyncMock(return_value=True)), \
+             patch.object(extractor, "_find_terms_banner", AsyncMock(return_value="")), \
+             patch.object(extractor, "_has_software_products", AsyncMock(return_value=True)), \
              patch.object(extractor.asyncio, "sleep", sleep_mock):
             await extractor._handle_terms_flow(page, None)
         self.assertGreaterEqual(ensure_mock.await_count, 1)
-        self.assertLessEqual(sleep_mock.await_count, 4)
+        self.assertLessEqual(sleep_mock.await_count, 3)
+
+    async def test_terms_flow_waits_past_search_box_and_catches_late_terms_banner(self):
+        page = SimpleNamespace(
+            frames=[],
+            evaluate=AsyncMock(return_value=False),
+            locator=lambda sel: SimpleNamespace(
+                first=SimpleNamespace(is_visible=AsyncMock(return_value=False))
+            ),
+        )
+        banner_seq = [""] * 18 + ["Please accept the terms here."]
+        find_mock = AsyncMock(side_effect=banner_seq)
+        products_mock = AsyncMock(return_value=False)
+        emitted = []
+
+        async def fast_sleep(_):
+            return None
+
+        with patch.object(extractor, "_ensure_software_blade_active", AsyncMock(return_value=True)), \
+             patch.object(extractor, "_find_terms_banner", find_mock), \
+             patch.object(extractor, "_has_software_products", products_mock), \
+             patch.object(extractor, "_has_software_search", AsyncMock(return_value=True)), \
+             patch.object(extractor.asyncio, "sleep", side_effect=fast_sleep):
+            await extractor._handle_terms_flow(page, emitted.append)
+
+        self.assertEqual(find_mock.await_count, 19)
+        self.assertTrue(any("检测到 Terms 横幅/页面" in m for m in emitted))
 
 
 if __name__ == "__main__":

@@ -60,6 +60,114 @@ async def _has_software_search(page):
             pass
     return False
 
+
+_TERMS_BANNER_JS = r"""
+    () => {
+        const txt = (document.body ? document.body.innerText : '') || '';
+        const lower = txt.toLowerCase();
+        if (lower.includes("couldn't confirm you have accepted") ||
+            lower.includes("could not confirm you have accepted") ||
+            lower.includes("accept the terms here") ||
+            lower.includes("please accept the terms") ||
+            lower.includes("terms acceptance") ||
+            txt.includes("接受条款") ||
+            txt.includes("请在此处接受条款")) {
+            return { found: true, text: txt.substring(0, 150) };
+        }
+        return { found: false };
+    }
+"""
+
+
+async def _find_terms_banner(page: Page) -> str:
+    """扫描主页面与所有 iframe，返回命中的 Terms 横幅文本摘要，未命中返回空串。"""
+    for frame in [page] + list(page.frames):
+        try:
+            r = await frame.evaluate(_TERMS_BANNER_JS)
+            if isinstance(r, dict) and r.get("found"):
+                return str(r.get("text") or "Terms Acceptance")
+        except Exception:
+            pass
+    return ""
+
+
+async def _has_software_products(page: Page) -> bool:
+    """判断 Software 列表是否已真正渲染出产品行（且当前不存在 Terms 横幅）。"""
+    if await _find_terms_banner(page):
+        return False
+    _PRODUCTS_JS = """() => {
+        const txt = (document.body ? document.body.innerText : '') || '';
+        const lower = txt.toLowerCase();
+        if (lower.includes("couldn't confirm you have accepted") ||
+            lower.includes("could not confirm you have accepted") ||
+            lower.includes("accept the terms here") ||
+            lower.includes("please accept the terms") ||
+            lower.includes("terms acceptance") ||
+            txt.includes("接受条款") ||
+            txt.includes("请在此处接受条款")) {
+            return false;
+        }
+        const hasTopbar = !!document.querySelector('.fxs-topbar, .fxs-header, [class*="topbar" i]');
+        const isVisible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height) return false;
+            if (el.closest('.fxs-topbar, .fxs-header, nav, [role="banner"], [class*="topbar" i]')) return false;
+            if (hasTopbar && r.top < 55) return false;
+            return true;
+        };
+
+        // Signal 2: 显式微软教育软件产品名（需处于 Software 搜索框或表头上下文中）
+        const isSearch = """ + _SOFTWARE_SEARCH_JS + """;
+        const inSoftwareView = [...document.querySelectorAll('input')].some(isSearch) ||
+            lower.includes('product category') ||
+            lower.includes('operating system') ||
+            txt.includes('产品类别') ||
+            txt.includes('操作系统');
+        const productRe = /\\b(windows\\s+(server|11|10)|visual\\s+studio|sql\\s+server|visio\\s+professional|project\\s+professional|access\\s+20\\d\\d|sharepoint\\s+server|system\\s+center|biztalk\\s+server)\\b/i;
+        if (inSoftwareView) {
+            const items = document.querySelectorAll('a, button, [role="link"], [role="gridcell"], td');
+            for (const el of items) {
+                if (!isVisible(el)) continue;
+                const t = (el.innerText || el.textContent || '').trim();
+                if (t && t.length <= 200 && productRe.test(t)) return true;
+            }
+        }
+
+        // Signal 1: 真实数据行（排除表头、空状态与 0 Items）
+        if (/\\b0\\s*items\\b/i.test(lower) || /0\\s*项/.test(txt)) {
+            return false;
+        }
+        const emptyRe = /^(loading|正在加载|no results|no items|0 items|无结果|暂无)/i;
+        const rows = document.querySelectorAll('[role="grid"] [role="row"], [role="table"] [role="row"], .ms-DetailsList .ms-DetailsRow, .ms-DetailsRow, table tbody tr');
+        for (const row of rows) {
+            if (!isVisible(row)) continue;
+            if (row.getAttribute('role') === 'columnheader' ||
+                row.querySelector('[role="columnheader"], th') ||
+                row.closest('thead, .ms-DetailsHeader, [class*="header" i]')) {
+                continue;
+            }
+            const rowTxt = (row.innerText || row.textContent || '').trim();
+            if (!rowTxt || emptyRe.test(rowTxt)) continue;
+            const cells = [...row.querySelectorAll('[role="gridcell"], td')].filter(isVisible);
+            if (cells.length >= 2) return true;
+            if (row.classList && row.classList.contains('ms-DetailsRow')) {
+                const interactive = [...row.querySelectorAll('a, button, [role="link"], [role="gridcell"], td')].some(
+                    el => isVisible(el) && ((el.innerText || el.textContent || '').trim().length >= 5)
+                );
+                if (interactive) return true;
+            }
+        }
+        return false;
+    }"""
+    for frame in _page_targets(page):
+        try:
+            if await frame.evaluate(_PRODUCTS_JS):
+                return True
+        except Exception:
+            pass
+    return False
+
 # 目标产品搜索关键词映射（搜索词 → 精确产品名）
 _PRODUCT_SEARCH_MAP = {
     "Visio Professional 2021": "Visio",
@@ -1622,8 +1730,7 @@ async def extract_all_keys(
             # 如果 8 秒后仍未就绪且出现红条横幅，自动重试一次条款接受
             if w == 8:
                 try:
-                    has_red = await sw_page.evaluate("() => (document.body.innerText || '').includes('accept the terms')")
-                    if has_red:
+                    if await _find_terms_banner(sw_page):
                         _emit(cb, "  ⚠️ 检测到条款横幅依然存在，重新触发条款接受...")
                         await _handle_terms_flow(sw_page, cb)
                         list_deadline = loop.time() + 25
@@ -1843,45 +1950,25 @@ async def _handle_terms_flow(sw_page: Page, cb: ProgressCallback):
 
     _emit(cb, "  🔍 正在检测 Terms 协议横幅（持续监测以确保协议签署完成）...")
     await _ensure_software_blade_active(sw_page, cb)
-    search_ready_streak = 0
-    for w in range(15):
+    products_ready_streak = 0
+    for w in range(30):
         await asyncio.sleep(1)
-        for frame in [sw_page] + list(sw_page.frames):
-            try:
-                r = await frame.evaluate(r"""
-                    () => {
-                        const txt = (document.body ? document.body.innerText : '') || '';
-                        if (txt.includes("couldn't confirm you have accepted") ||
-                            txt.includes("could not confirm you have accepted") ||
-                            txt.includes("accept the terms here") ||
-                            txt.includes("Please accept the terms") ||
-                            txt.includes("Terms Acceptance") ||
-                            txt.includes("接受条款") ||
-                            txt.includes("请在此处接受条款")) {
-                            return { found: true, text: txt.substring(0, 150) };
-                        }
-                        return { found: false };
-                    }
-                """)
-                if isinstance(r, dict) and r.get("found"):
-                    has_banner = True
-                    detected_text = r.get("text", "")
-                    break
-            except Exception:
-                pass
-        if has_banner:
+        banner_text = await _find_terms_banner(sw_page)
+        if banner_text:
+            has_banner = True
+            detected_text = banner_text
             break
 
-        # 定期尝试切换到 Software 标签，确保 Terms 横幅尽早显现
-        if w in (2, 6, 10):
+        # 定期尝试切换到 Software 标签，确保 Terms 横幅与产品列表尽早显现
+        if w in (2, 6, 10, 16, 22):
             await _ensure_software_blade_active(sw_page, cb)
 
-        if await _has_software_search(sw_page):
-            search_ready_streak += 1
+        if await _has_software_products(sw_page):
+            products_ready_streak += 1
         else:
-            search_ready_streak = 0
-        if search_ready_streak >= 3:
-            _emit(cb, f"  ℹ️  软件搜索框已就绪且无 Terms 横幅（{w+1}s），直接进入软件提取")
+            products_ready_streak = 0
+        if products_ready_streak >= 2:
+            _emit(cb, f"  ℹ️  检测到软件产品列表已加载且无 Terms 横幅（{w+1}s），条款已生效，直接进入软件提取")
             return
 
     if not has_banner:
