@@ -875,6 +875,27 @@ async def _clear_search(page: Page):
             pass
 
 
+_PORTAL_SKIP_SELS = [
+    "a#iShowSkip",
+    "a:has-text('Skip for now')",
+    "button:has-text('Skip for now')",
+    "a:has-text('Ask later')",
+    "button:has-text('Ask later')",
+    "a:has-text('Skip setup')",
+    "button:has-text('Skip setup')",
+    "a:has-text('Not now')",
+    "button:has-text('Not now')",
+    "a:has-text('以后再说')",
+    "button:has-text('以后再说')",
+    "a:has-text('暂不')",
+    "button:has-text('暂不')",
+    "a:has-text('暂时跳过')",
+    "button:has-text('暂时跳过')",
+    "a:has-text('稍后再说')",
+    "button:has-text('稍后再说')",
+]
+
+
 async def _handle_portal_login(page: Page, totp_secret: str,
                                 ms_email: str, cb: ProgressCallback) -> str:
     """
@@ -964,6 +985,65 @@ async def _handle_portal_login(page: Page, totp_secret: str,
                 return secret
             continue
 
+        # 3b. 安全信息确认 (Looks good!)
+        if any(k in body_lower for k in (
+            "is your security info still accurate",
+            "security info still accurate",
+            "安全信息是否仍然准确",
+            "安全信息是否仍然正确",
+            "安全信息仍是最新的吗",
+            "安全信息是否仍为最新",
+        )):
+            if await _click_first_visible(page, [
+                "input#iLooksGood",
+                "input[value*='Looks good']",
+                "button:has-text('Looks good')",
+                "button:has-text('看起来不错')",
+                "button:has-text('确认')",
+            ], timeout=1000):
+                _emit(cb, "  ✅ 已确认安全信息仍然有效（Looks good!）")
+                await asyncio.sleep(0.8)
+                continue
+
+        # 3c. Passkey 通行密钥引导页跳过
+        if "/fido/" in cur_u or (
+            "passkey" in body_lower and any(k in body_lower for k in (
+                "set up a passkey", "create a passkey", "add a passkey",
+                "set up passkey", "passkey setup", "setting up your passkey",
+                "设置通行密钥",
+            ))
+        ):
+            if await _click_first_visible(
+                page,
+                _PORTAL_SKIP_SELS + [
+                    "button:has-text('Skip')",
+                    "button:has-text('Cancel')",
+                    "button:has-text('No thanks')",
+                    "a:has-text('Skip')",
+                    "button:has-text('跳过')",
+                    "button:has-text('取消')",
+                ],
+                timeout=1000,
+            ):
+                _emit(cb, "  ⏭️ 已跳过 Portal 通行密钥（passkey）提示")
+                await asyncio.sleep(0.8)
+                continue
+
+        # 3d. 已有 2FA 密钥时，优先跳过额外的安全提示 / ProofUp 引导页
+        if secret and any(k in body_lower for k in (
+            "skip for now", "ask later", "skip setup",
+            "以后再说", "暂不", "暂时跳过", "稍后再说",
+            "let's keep your account secure", "more information required",
+            "需要详细信息", "需要更多信息", "保护帐户安全", "保护账户安全",
+        )):
+            if await _click_first_visible(page, _PORTAL_SKIP_SELS, timeout=800):
+                _emit(cb, "  ⏭️ 已有 2FA 密钥，点击「Skip for now / 暂不」跳过额外安全引导...")
+                await asyncio.sleep(1.0)
+                if await _azure_destination_ready(page, page.url or ""):
+                    _emit(cb, "  ✅ 已进入 Azure Portal")
+                    return secret
+                continue
+
         # 4. 切换到「使用验证码」选项 (若停留在 Authenticator 手机推送界面)
         if any(k in body_lower for k in ("approve a request", "check your mobile device", "sign in another way", "其他登录方式", "其他验证方式")):
             for sw_sel in [
@@ -1020,8 +1100,8 @@ async def _handle_portal_login(page: Page, totp_secret: str,
                 ], timeout=2000)
                 if not submitted:
                     await page.keyboard.press("Enter")
-                # 提交后实时监测后续状态（进入 Portal 或出现 KMSI）
-                for _wait_post in range(6):
+                # 提交后实时监测后续状态（进入 Portal、出现 KMSI 或跳过安全引导，最多 6 秒）
+                for _wait_post in range(12):
                     await asyncio.sleep(0.5)
                     cur_u_post = (page.url or "").lower()
                     if await _azure_destination_ready(page, cur_u_post):
@@ -1043,6 +1123,17 @@ async def _handle_portal_login(page: Page, totp_secret: str,
                             _emit(cb, "  ✅ 已进入 Azure Portal")
                             return secret
                         break
+                    if secret and any(k in body_post for k in (
+                        "skip for now", "ask later", "skip setup",
+                        "以后再说", "暂不", "暂时跳过", "稍后再说",
+                    )):
+                        if await _click_first_visible(page, _PORTAL_SKIP_SELS, timeout=800):
+                            _emit(cb, "  ⏭️ 已有 2FA 密钥，点击「Skip for now / 暂不」跳过额外安全引导...")
+                            await asyncio.sleep(1.0)
+                            if await _azure_destination_ready(page, page.url or ""):
+                                _emit(cb, "  ✅ 已进入 Azure Portal")
+                                return secret
+                            break
                 continue
 
         # 6. 只有可见的注册界面才进入首次绑定流程。
@@ -1751,6 +1842,8 @@ async def _handle_terms_flow(sw_page: Page, cb: ProgressCallback):
     detected_text = ""
 
     _emit(cb, "  🔍 正在检测 Terms 协议横幅（持续监测以确保协议签署完成）...")
+    await _ensure_software_blade_active(sw_page, cb)
+    search_ready_streak = 0
     for w in range(15):
         await asyncio.sleep(1)
         for frame in [sw_page] + list(sw_page.frames):
@@ -1779,9 +1872,17 @@ async def _handle_terms_flow(sw_page: Page, cb: ProgressCallback):
         if has_banner:
             break
 
-        # 在第 2 秒和第 6 秒主动尝试切换到 Software 标签
-        if w in (2, 6):
+        # 定期尝试切换到 Software 标签，确保 Terms 横幅尽早显现
+        if w in (2, 6, 10):
             await _ensure_software_blade_active(sw_page, cb)
+
+        if await _has_software_search(sw_page):
+            search_ready_streak += 1
+        else:
+            search_ready_streak = 0
+        if search_ready_streak >= 3:
+            _emit(cb, f"  ℹ️  软件搜索框已就绪且无 Terms 横幅（{w+1}s），直接进入软件提取")
+            return
 
     if not has_banner:
         _emit(cb, f"  ℹ️  已确认无 Terms 横幅（条款已生效或无需签署），进入软件提取")

@@ -42,19 +42,41 @@ from utils.traffic_diagnostics import HttpSizeDiagnostics, safe_traffic_url
 log = logging.getLogger(__name__)
 
 # 微软登录的 passkey 引导页会调用 WebAuthn；无头 Linux 没有平台认证器，
-# 页面可能停在设置页并反复要求。直接让创建/获取失败，推动页面走跳过分支。
+# 页面可能停在设置页并反复要求。仅在微软认证域且为 publicKey 请求时拒绝，
+# 避免影响 portal.azure.com 或其他非 WebAuthn 凭证调用。
 WEBAUTHN_DISABLE_INIT_SCRIPT = """
 (() => {
+  const host = (location && location.hostname ? location.hostname : '').toLowerCase();
+  const authHosts = [
+    'login.live.com',
+    'login.microsoftonline.com',
+    'account.live.com',
+    'mysignins.microsoft.com',
+  ];
+  const isAuthHost = authHosts.some(h => host === h || host.endsWith('.' + h));
+  if (!isAuthHost) return;
   const deny = () => Promise.reject(
     new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
   );
   try {
     if (navigator.credentials) {
+      const origCreate = navigator.credentials.create;
+      const origGet = navigator.credentials.get;
       Object.defineProperty(navigator.credentials, 'create', {
-        value: deny, configurable: true, writable: false,
+        value: function(options) {
+          if (options && typeof options === 'object' && 'publicKey' in options) return deny();
+          return origCreate ? origCreate.apply(this, arguments) : deny();
+        },
+        configurable: true,
+        writable: false,
       });
       Object.defineProperty(navigator.credentials, 'get', {
-        value: deny, configurable: true, writable: false,
+        value: function(options) {
+          if (options && typeof options === 'object' && 'publicKey' in options) return deny();
+          return origGet ? origGet.apply(this, arguments) : deny();
+        },
+        configurable: true,
+        writable: false,
       });
     }
   } catch (e) {}

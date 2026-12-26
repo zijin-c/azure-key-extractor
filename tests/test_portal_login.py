@@ -69,6 +69,17 @@ class PortalPageDetection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.locator("input").input_value(), "123456")
         self.assertEqual(await self.page.evaluate("window.submits"), 0)
 
+    async def test_click_first_visible_without_generic_fallback_does_not_click_next(self):
+        await self.show(
+            "https://login.live.com/fido/passkey",
+            "<button onclick='window.nextClicks++'>Next</button><script>window.nextClicks = 0</script>",
+        )
+        clicked = await login._click_first_visible(
+            self.page, login._MFA_SKIP_SELS, timeout=200, allow_generic_fallback=False
+        )
+        self.assertFalse(clicked)
+        self.assertEqual(await self.page.evaluate("window.nextClicks"), 0)
+
 
 class PortalLoginFlow(unittest.IsolatedAsyncioTestCase):
     def page(self):
@@ -204,6 +215,77 @@ class PortalLoginFlow(unittest.IsolatedAsyncioTestCase):
                 await extractor._wait_for_portal_ready(page, None, timeout=0.02, totp_secret=SECRET)
             self.assertEqual(error.exception.totp, SECRET)
             self.assertEqual(cancelled, [True])
+
+    async def test_existing_secret_skips_keep_secure_without_running_mfa_setup(self):
+        page = self.page()
+        page.evaluate = AsyncMock(return_value="let's keep your account secure ... skip for now")
+        with patch.object(login, "_azure_destination_ready", AsyncMock(side_effect=[False, False, True])), \
+             patch.object(login, "_handle_mfa_setup", AsyncMock()) as setup, \
+             patch.object(extractor, "_click_first_visible", AsyncMock(return_value=True)) as click, \
+             patch.object(extractor.asyncio, "sleep", AsyncMock()):
+            self.assertEqual(await extractor._handle_portal_login(page, SECRET, "", None), SECRET)
+            click.assert_awaited_once_with(page, extractor._PORTAL_SKIP_SELS, timeout=800)
+            setup.assert_not_awaited()
+
+    async def test_mfa_setup_existing_secret_skips_before_clicking_next(self):
+        page = self.page()
+        page.url = "https://mysignins.microsoft.com/proofup"
+        page.evaluate = AsyncMock(side_effect=[
+            {"title": "Keep secure", "headings": "let's keep your account secure"},
+            False,
+            False,
+            False,
+        ])
+        with patch.object(login, "_azure_destination_ready", AsyncMock(side_effect=[False, True])), \
+             patch.object(login, "_click_first_visible", AsyncMock(return_value=True)) as click, \
+             patch.object(login, "save_totp_cache"), \
+             patch.object(login.asyncio, "sleep", AsyncMock()):
+            self.assertEqual(await login._handle_mfa_setup(page, None, existing_secret=SECRET), SECRET)
+            click.assert_awaited_once_with(
+                page, login._MFA_SKIP_SELS, timeout=800, allow_generic_fallback=False
+            )
+
+    async def test_mfa_setup_existing_secret_exits_early_on_unknown_mysignins(self):
+        page = self.page()
+        page.url = "https://mysignins.microsoft.com/security-info"
+
+        async def eval_unknown(*args, **kwargs):
+            script = args[0] if args else ""
+            if "document.title" in script:
+                return {"title": "Security info", "headings": "overview"}
+            return False
+
+        page.evaluate = AsyncMock(side_effect=eval_unknown)
+        sleep_existing = AsyncMock()
+        with patch.object(login, "_azure_destination_ready", AsyncMock(return_value=False)), \
+             patch.object(login, "_click_first_visible", AsyncMock(return_value=False)), \
+             patch.object(login, "save_totp_cache"), \
+             patch.object(login.asyncio, "sleep", sleep_existing):
+            self.assertEqual(await login._handle_mfa_setup(page, None, existing_secret=SECRET), SECRET)
+        self.assertLessEqual(sleep_existing.await_count, 10)
+
+        sleep_new = AsyncMock()
+        page.evaluate = AsyncMock(side_effect=eval_unknown)
+        with patch.object(login, "_azure_destination_ready", AsyncMock(return_value=False)), \
+             patch.object(login, "_click_first_visible", AsyncMock(return_value=False)), \
+             patch.object(login, "get_cached_totp", return_value=""), \
+             patch.object(login.asyncio, "sleep", sleep_new):
+            await login._handle_mfa_setup(page, None, existing_secret="")
+        self.assertEqual(sleep_new.await_count, 80)
+
+    async def test_terms_flow_switches_software_immediately_and_exits_early_when_search_ready(self):
+        page = SimpleNamespace(
+            frames=[],
+            evaluate=AsyncMock(return_value={"found": False}),
+        )
+        sleep_mock = AsyncMock()
+        ensure_mock = AsyncMock(return_value=True)
+        with patch.object(extractor, "_ensure_software_blade_active", ensure_mock), \
+             patch.object(extractor, "_has_software_search", AsyncMock(return_value=True)), \
+             patch.object(extractor.asyncio, "sleep", sleep_mock):
+            await extractor._handle_terms_flow(page, None)
+        self.assertGreaterEqual(ensure_mock.await_count, 1)
+        self.assertLessEqual(sleep_mock.await_count, 4)
 
 
 if __name__ == "__main__":

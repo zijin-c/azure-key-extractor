@@ -154,7 +154,33 @@ def _emit(cb: ProgressCallback, msg: str):
         cb(msg)
 
 
-async def _click_first_visible(page: Page, selectors: list, timeout: int = 4000) -> bool:
+_MFA_SKIP_SELS = [
+    "a#iShowSkip",
+    "a:has-text('Skip for now')",
+    "button:has-text('Skip for now')",
+    "a:has-text('Ask later')",
+    "button:has-text('Ask later')",
+    "a:has-text('Skip setup')",
+    "button:has-text('Skip setup')",
+    "a:has-text('Not now')",
+    "button:has-text('Not now')",
+    "a:has-text('以后再说')",
+    "button:has-text('以后再说')",
+    "a:has-text('暂不')",
+    "button:has-text('暂不')",
+    "a:has-text('暂时跳过')",
+    "button:has-text('暂时跳过')",
+    "a:has-text('稍后再说')",
+    "button:has-text('稍后再说')",
+]
+
+
+async def _click_first_visible(
+    page: Page,
+    selectors: list,
+    timeout: int = 4000,
+    allow_generic_fallback: bool = True,
+) -> bool:
     """组合多个选择器并发等待，只要列表里任意一个选择器可见，即刻使用真实平滑鼠标轨迹与真人悬停点击。"""
     # 1. 优先单个快速探测 (100ms 快速响应)
     for sel in selectors:
@@ -181,7 +207,7 @@ async def _click_first_visible(page: Page, selectors: list, timeout: int = 4000)
     # 3. 原生 JS 极速 DOM 点击兜底（毫秒级执行，彻底杜绝 Playwright 动作就绪检测卡死）
     try:
         clicked = await page.evaluate("""
-            (sels) => {
+            ([sels, allowGenericFallback]) => {
                 for (const s of sels) {
                     try {
                         const el = document.querySelector(s);
@@ -195,21 +221,23 @@ async def _click_first_visible(page: Page, selectors: list, timeout: int = 4000)
                         }
                     } catch(e) {}
                 }
-                const btns = [...document.querySelectorAll('button, input[type=submit], input[type=button], a, [role="button"]')];
-                for (const b of btns) {
-                    const t = (b.innerText || b.value || b.textContent || '').trim().toLowerCase();
-                    if (t === 'next' || t === '下一步' || t === 'verify' || t === '验证' || t === 'continue' || t === '继续' || t === 'done' || t === 'finish' || t === '完成') {
-                        const r = b.getBoundingClientRect();
-                        if (r.width > 0 && r.height > 0 && !b.disabled) {
-                            b.focus();
-                            b.click();
-                            return true;
+                if (allowGenericFallback) {
+                    const btns = [...document.querySelectorAll('button, input[type=submit], input[type=button], a, [role="button"]')];
+                    for (const b of btns) {
+                        const t = (b.innerText || b.value || b.textContent || '').trim().toLowerCase();
+                        if (t === 'next' || t === '下一步' || t === 'verify' || t === '验证' || t === 'continue' || t === '继续' || t === 'done' || t === 'finish' || t === '完成') {
+                            const r = b.getBoundingClientRect();
+                            if (r.width > 0 && r.height > 0 && !b.disabled) {
+                                b.focus();
+                                b.click();
+                                return true;
+                            }
                         }
                     }
                 }
                 return false;
             }
-        """, selectors)
+        """, [selectors, allow_generic_fallback])
         return bool(clicked)
     except Exception:
         pass
@@ -772,6 +800,9 @@ async def _handle_mfa_setup(page: Page, cb: ProgressCallback, existing_secret: s
     consecutive_totp_fails = 0
     secret_fail_rounds = 0   # show_secret 连续提取失败轮数
     secret_reload_count = 0  # 因 Secret 提取失败触发的刷新次数
+    unknown_mysignins_streak = 0
+    unknown_logged = False
+    unknown_skip_tried = False
 
     def _sync_secret(val: str) -> str:
         nonlocal secret
@@ -953,8 +984,44 @@ async def _handle_mfa_setup(page: Page, cb: ProgressCallback, existing_secret: s
             same_state_count = 0
             last_state = state
 
+        if state != "unknown":
+            unknown_mysignins_streak = 0
+        elif secret and "mysignins.microsoft.com" in cur_url:
+            unknown_mysignins_streak += 1
+            if unknown_mysignins_streak == 2 and not unknown_logged:
+                unknown_logged = True
+                snippet = " ".join((t or "").split())[:80]
+                _emit(cb, f"  ℹ️ mysignins 未识别页面: {cur_url[:100]} | {snippet}")
+            if unknown_mysignins_streak == 3 and not unknown_skip_tried:
+                unknown_skip_tried = True
+                if await _click_first_visible(
+                    page,
+                    _MFA_SKIP_SELS + [
+                        "button:has-text('Cancel')",
+                        "button:has-text('Skip')",
+                        "button:has-text('取消')",
+                        "button:has-text('跳过')",
+                    ],
+                    timeout=800,
+                    allow_generic_fallback=False,
+                ):
+                    _emit(cb, "  ⏭️ 在 mysignins 页面点击跳过/取消，等待跳转...")
+                    unknown_mysignins_streak = 0
+                    await asyncio.sleep(1.0)
+                    continue
+            if unknown_mysignins_streak >= 8:
+                _emit(cb, "  ⏭️ 已有 2FA 密钥且 mysignins 页面无待办向导步骤，提前退出 MFA 向导返回 Portal")
+                return secret
+
         # ── 执行对应状态操作 ──────────────────────────────
         if state == "keep_secure":
+            if secret:
+                if await _click_first_visible(
+                    page, _MFA_SKIP_SELS, timeout=800, allow_generic_fallback=False
+                ):
+                    _emit(cb, "  ⏭️ 已有 2FA 密钥，点击「Skip for now / 暂不」跳过安全向导...")
+                    await asyncio.sleep(1.0)
+                    continue
             _emit(cb, "  🔐 「Let's keep your account secure」→ 点 Next")
             await _click_first_visible(page, [
                 "input#idSubmit_ProofUp_Redirect",
@@ -1972,11 +2039,12 @@ async def do_azure_login(
                 "text=以后再说",
                 "text=暂不",
                 "text=跳过",
-            ], timeout=1500)
+            ], timeout=1500, allow_generic_fallback=False)
             if clicked:
                 _emit(cb, "  ⏭️ 已跳过通行密钥（passkey）页面")
-            else:
-                _emit(cb, f"  ⚠️ 未找到 passkey 跳过按钮，直接打开目标页: {url[:100]}")
+                await asyncio.sleep(0.8)
+            elif passkey_skip_attempts >= 3:
+                _emit(cb, f"  ⚠️ 连续 {passkey_skip_attempts} 次未找到 passkey 跳过按钮，直接打开目标页: {url[:100]}")
                 try:
                     await page.goto(
                         target_url or config.AZURE_SIGNUP_URL,
@@ -1984,7 +2052,10 @@ async def do_azure_login(
                     )
                 except Exception:
                     pass
-            await asyncio.sleep(0.8)
+                await asyncio.sleep(0.8)
+            else:
+                _emit(cb, f"  ⏳ 等待 passkey 跳过按钮渲染 ({passkey_skip_attempts}/3)...")
+                await asyncio.sleep(1.0)
             continue
 
         if is_aux_email_prompt(body_lower, url_lower):
