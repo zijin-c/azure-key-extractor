@@ -702,34 +702,43 @@ let _totalAccounts=0, _doneAccounts=0;
 let _taskStartTime=null, _elapsedTimer=null;
 let _progressOk=0, _progressFail=0;
 
-function updateProgress(done, total){
-  _doneAccounts=done; _totalAccounts=total;
+function updateProgress(done, total, okCount, failCount){
+  const safeTotal=Math.max(0, Number(total)||0);
+  const safeDone=Math.min(Math.max(0, Number(done)||0), safeTotal);
+  _doneAccounts=safeDone; _totalAccounts=safeTotal;
+  if(okCount!==undefined) _progressOk=Math.min(Math.max(0, Number(okCount)||0), safeDone);
+  if(failCount!==undefined) _progressFail=Math.min(Math.max(0, Number(failCount)||0), safeDone);
   const section=document.getElementById('progress-section');
   const bar=document.getElementById('progress-bar');
   const title=document.getElementById('progress-title');
   const pct=document.getElementById('progress-pct');
   const stats=document.getElementById('progress-stats');
   const eta=document.getElementById('progress-eta');
-  if(total>0){
+  if(safeTotal>0){
     section.style.display='block';
-    const percent=Math.round(done/total*100);
+    const percent=Math.min(100, Math.round(safeDone/safeTotal*100));
     bar.style.width=percent+'%';
-    title.textContent=`处理第 ${done+1} / ${total} 个账号`;
+    title.textContent=safeDone>=safeTotal?`已完成 ${safeTotal} / ${safeTotal} 个账号`:`处理第 ${safeDone+1} / ${safeTotal} 个账号`;
     pct.textContent=percent+'%';
-    stats.textContent=`📊 ${done} / ${total}`;
+    stats.textContent=`📊 ${safeDone} / ${safeTotal}`;
     document.getElementById('progress-ok').textContent=_progressOk;
     document.getElementById('progress-fail').textContent=_progressFail;
     // 估算剩余时间
-    if(_taskStartTime && done > 0){
+    if(safeDone>=safeTotal){
+      eta.textContent='⏱ 剩余约 0m 0s';
+    }else if(_taskStartTime && safeDone > 0){
       const elapsed=(Date.now()-_taskStartTime)/1000;
-      const perAccount=elapsed/done;
-      const remaining=Math.round(perAccount*(total-done));
+      const perAccount=elapsed/safeDone;
+      const remaining=Math.max(0, Math.round(perAccount*(safeTotal-safeDone)));
       const min=Math.floor(remaining/60);
       const sec=remaining%60;
       eta.textContent=`⏱ 剩余约 ${min}m ${sec}s`;
+    }else{
+      eta.textContent='⏱ 剩余约 --';
     }
   }else{
     section.style.display='none';
+    eta.textContent='⏱ 剩余约 --';
   }
 }
 
@@ -760,12 +769,11 @@ function appendLog(ts,msg){
   log.scrollTop=log.scrollHeight;
   _logCount++;document.getElementById('log-count').textContent=_logCount+' 条';
 
-  // 进度从日志解析: "[当前/总数] 处理账号:" 格式
+  // 进度从日志解析: 仅同步总账号数，避免并发/重试/日志重放导致已完计数回退或超计
   const pm=msg.match(/\[(\d+)\/(\d+)\]\s*处理账号/);
   if(pm){
-    const cur=parseInt(pm[1]);
-    const tot=parseInt(pm[2]);
-    updateProgress(cur-1, tot);
+    const tot=parseInt(pm[2],10);
+    if(tot>0 && _totalAccounts!==tot) updateProgress(_doneAccounts, tot);
   }
 
   // 当前处理的账号
@@ -774,24 +782,10 @@ function appendLog(ts,msg){
     document.getElementById('current-account').textContent='■ '+am[1];
   }
 
-  // 成功/失败计数
-  if(msg.includes('📊 提取结果:')){
-    const km=msg.match(/(\d+)\/(\d+)\s*个 key/);
-    if(km && parseInt(km[1])>0) _progressOk++;
-    else _progressFail++;
-    updateProgress(_doneAccounts+1, _totalAccounts);
-  }
-  if(msg.includes('账号处理崩溃') || msg.includes('超时跳过') || msg.includes('密码错误') || msg.includes('封禁')){
-    _progressFail++;
-    updateProgress(_doneAccounts+1, _totalAccounts);
-  }
-
-  // 检测账号完成（"📊 提取结果: X/N 个 key" 或 "❌ 失败"）
-  if(msg.includes('📊 提取结果:') || (msg.includes('账号处理崩溃') || msg.includes('超时跳过'))){
-    if(_totalAccounts>0){
-      updateProgress(_doneAccounts+1, _totalAccounts);
-    }
-    // 立即拉取最新结果增量更新
+  // 账号完成时直接从权威接口 /api/results 刷新进度与成功/失败计数
+  if(msg.includes('📊 提取结果:') || msg.includes('账号处理崩溃') || msg.includes('超时跳过') ||
+     msg.includes('账号超时') || msg.includes('账号处理异常') || msg.includes('跳过重试') ||
+     msg.includes('仍未通过') || msg.includes('仍失败')){
     syncCurrentResults();
   }
 
@@ -1151,11 +1145,12 @@ async function startTask(){
     lsSet('azure_concurrency',String(actualConcurrency));
     lsSetJ(LS.AMAP,amap);lsSetJ(LS.CURRENT,[]);
     _taskDonePromise=null;
+    _doneAccounts=0;_totalAccounts=j.count||0;
     _progressOk=0;_progressFail=0;_taskStartTime=Date.now();
     if(_elapsedTimer)clearInterval(_elapsedTimer);
     _elapsedTimer=setInterval(updateElapsed,1000);
     clearLog();resetProductDots();
-    applyTaskStatus({running:true,busy:true,can_start:false,can_stop:true,state:'running',message:'当前账号的任务正在运行'});connectSSE();
+    applyTaskStatus({running:true,busy:true,can_start:false,can_stop:true,state:'running',message:'当前账号的任务正在运行',total:j.count||0,done:0,ok:0,fail:0});connectSSE();
     showToast(`任务已启动（${j.count} 个账号，${actualConcurrency} 并发）`,'ok');
   }catch(e){showToast('启动失败: '+e.message,'err');}
   finally{_startRequestActive=false;startButton.disabled=_serverTaskStatus?.can_start!==true;}
@@ -1210,6 +1205,11 @@ function applyTaskStatus(status){
   const text=document.getElementById('status-text');
   text.textContent=status.message||(busy?'任务运行中':'就绪');
   text.title=text.textContent;
+  if(status.running && Number(status.total)>0){
+    if(!_taskStartTime) _taskStartTime=Date.now();
+    if(!_elapsedTimer) _elapsedTimer=setInterval(updateElapsed,1000);
+    updateProgress(status.done??_doneAccounts, status.total, status.ok, status.fail);
+  }
   if(status.state&&status.state!=='running')document.getElementById('progress-section').style.display='none';
 }
 
@@ -1243,6 +1243,12 @@ async function syncCurrentResults(){
       const current=rows.map(r=>({ts:r.ts||r.created_at||'',email:r.email,password:r.password||'',
         totp:r.totp_secret||r.totp||'',success:r.success,keys:r.keys||{},msg:r.msg||''}));
       lsSetJ(LS.CURRENT,current);
+      if(isRunning && _totalAccounts>0){
+        const done=current.length;
+        const ok=current.filter(r=>r.success).length;
+        const fail=done-ok;
+        updateProgress(done, _totalAccounts, ok, fail);
+      }
       resetProductDots();
       const lastOk=current.filter(r=>r.success).pop();
       if(lastOk){

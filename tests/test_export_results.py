@@ -329,3 +329,29 @@ class ExportResultsTests(DatabaseTestCase):
         self.assertEqual(self.page.locator('#mode-badge').inner_text(),'连接中…')
         self.page.evaluate('syncStatus()')
         self.assertTrue(self.page.locator('#btn-start').is_enabled())
+
+    def test_progress_does_not_overcount_on_retries_concurrency_or_replayed_logs(self):
+        self.page.evaluate("""async()=>{
+          applyTaskStatus({running:true,busy:true,can_start:false,can_stop:true,state:'running',message:'运行中',total:20,done:0,ok:0,fail:0});
+          appendLog('15:50:01', '[2/20] 处理账号: a@example.invalid 开始处理: a@example.invalid');
+          appendLog('15:50:02', '[5/20] 处理账号: b@example.invalid 开始处理: b@example.invalid');
+          appendLog('15:50:03', '⚠️ [人机验证换代理重试] captcha...');
+          appendLog('15:50:04', '📊 提取结果: 7/10 个 key');
+          appendLog('15:50:05', '📊 提取结果: 7/10 个 key');
+          appendLog('15:50:06', '📊 提取结果: 7/10 个 key');
+          appendLog('15:50:07', '⚠️ 跳过重试');
+          await syncCurrentResults();
+        }""")
+        self.assertEqual(self.page.locator('#progress-title').inner_text(), '处理第 3 / 20 个账号')
+        self.assertEqual(self.page.locator('#progress-pct').inner_text(), '10%')
+        self.assertEqual(self.page.locator('#progress-stats').inner_text(), '📊 2 / 20')
+        self.assertEqual(self.page.locator('#progress-ok').inner_text(), '1')
+        self.assertEqual(self.page.locator('#progress-fail').inner_text(), '1')
+        self.assertNotIn('-', self.page.locator('#progress-eta').inner_text())
+
+    def test_progress_clamps_at_100_percent_and_non_negative_eta(self):
+        self.page.evaluate('updateProgress(25, 20, 22, 3)')
+        self.assertEqual(self.page.locator('#progress-pct').inner_text(), '100%')
+        self.assertEqual(self.page.locator('#progress-title').inner_text(), '已完成 20 / 20 个账号')
+        self.assertEqual(self.page.locator('#progress-stats').inner_text(), '📊 20 / 20')
+        self.assertEqual(self.page.locator('#progress-eta').inner_text(), '⏱ 剩余约 0m 0s')

@@ -288,8 +288,14 @@ def _task_status():
         state, message = "failed", "上次任务异常退出，已释放占用；可重新启动，详情见日志"
     else:
         state, message = "idle", "就绪"
+    own_results = current.results if current.results else (BatchManager.get_all_results() if owned else [])
+    done_count = len(own_results)
+    ok_count = sum(1 for r in own_results if r.success)
+    fail_count = done_count - ok_count
+    total_count = int(task.get("total_accounts") or len(task.get("all_accounts", []))) if (owned and task) else 0
     return {"running": bool(own_active or owned and queue_busy),
             "results": len(current.results) if current.results else (BatchManager.get_completed_count() if owned else 0),
+            "total": total_count, "done": done_count, "ok": ok_count, "fail": fail_count,
             "busy": busy, "can_start": not busy, "can_stop": can_stop,
             "state": state, "message": message}
 
