@@ -182,6 +182,78 @@ class PersistenceRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(results[0].success)
         self.assertEqual(results[0].keys[PRODUCTS[0]], KEY)
 
+    async def test_signup_captcha_error_is_same_class_and_retries_up_to_3_attempts_with_proxy_rotation(self):
+        from modules import azure_login, azure_signup
+
+        self.assertIs(azure_signup.AzureCaptchaError, azure_login.AzureCaptchaError)
+        seen_proxies = []
+
+        async def process(*args, proxy_str=None, **kwargs):
+            seen_proxies.append(proxy_str)
+            raise azure_signup.AzureCaptchaError("captcha")
+
+        proxies = "http://127.0.0.1:8001\nhttp://127.0.0.1:8002\nhttp://127.0.0.1:8003"
+        with patch.object(pipeline, "process_account", side_effect=process) as proc_mock, \
+             patch.object(pipeline, "_persist_result"), \
+             patch.object(pipeline.asyncio, "sleep", AsyncMock()):
+            results = await pipeline.run_pipeline(
+                [pipeline.Account("test@example.invalid", "dummy")],
+                proxy_str=proxies,
+            )
+
+        self.assertEqual(proc_mock.await_count, 3)
+        self.assertEqual(
+            seen_proxies,
+            ["http://127.0.0.1:8001", "http://127.0.0.1:8002", "http://127.0.0.1:8003"],
+        )
+        self.assertFalse(results[0].success)
+
+    async def test_signup_captcha_error_succeeds_on_third_attempt(self):
+        from modules import azure_signup
+
+        attempts = [0]
+
+        async def process(account, *args, **kwargs):
+            attempts[0] += 1
+            if attempts[0] < 3:
+                raise azure_signup.AzureCaptchaError("captcha")
+            return pipeline.KeyResult(account=account, success=True, keys={PRODUCTS[0]: KEY}, message="ok")
+
+        proxies = "http://127.0.0.1:8001\nhttp://127.0.0.1:8002\nhttp://127.0.0.1:8003"
+        with patch.object(pipeline, "process_account", side_effect=process) as proc_mock, \
+             patch.object(pipeline, "_persist_result"), \
+             patch.object(pipeline.asyncio, "sleep", AsyncMock()):
+            results = await pipeline.run_pipeline(
+                [pipeline.Account("test@example.invalid", "dummy")],
+                proxy_str=proxies,
+            )
+
+        self.assertEqual(proc_mock.await_count, 3)
+        self.assertTrue(results[0].success)
+
+    async def test_process_account_reraises_signup_captcha_error_when_retry_enabled(self):
+        from modules import azure_signup
+
+        account = pipeline.Account("test@example.invalid", "dummy")
+        page = MagicMock()
+        page.url = "https://signup.azure.com/signup?offer=MS-AZR-0170P"
+        page.frames = []
+        page.evaluate = AsyncMock(return_value={"title": "azure - sign up", "headings": "", "bodyText": ""})
+        ctx = SimpleNamespace(new_page=AsyncMock(return_value=page))
+        pw = SimpleNamespace(start=AsyncMock(return_value=MagicMock()))
+
+        with patch.object(pipeline, "async_playwright", return_value=pw), \
+             patch.object(pipeline, "new_fingerprint_context", AsyncMock(return_value=(MagicMock(), ctx, {}, None))), \
+             patch.object(pipeline, "BrowserProcessManager"), \
+             patch.object(pipeline, "get_playwright_driver_pid", return_value=None), \
+             patch.object(pipeline, "get_cached_totp", return_value=""), \
+             patch.object(pipeline, "do_azure_login", AsyncMock(return_value="")), \
+             patch.object(pipeline, "check_captcha_present", AsyncMock(return_value=(False, ""))), \
+             patch.object(pipeline, "fill_azure_profile_form", AsyncMock(side_effect=azure_signup.AzureCaptchaError("signup captcha"))), \
+             patch.object(pipeline, "safe_close_playwright", AsyncMock()):
+            with self.assertRaises(azure_signup.AzureCaptchaError):
+                await pipeline.process_account(account, mode="azure_student", raise_network_retry=True)
+
 
 if __name__ == "__main__":
     unittest.main()

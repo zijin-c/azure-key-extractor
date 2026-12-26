@@ -47,13 +47,11 @@ log = logging.getLogger(__name__)
 ProgressCallback = Optional[Callable[[str], None]]
 
 
+from modules.azure_login import AzureCaptchaError
+
+
 class SheerIDVerificationError(RuntimeError):
     """SheerID 学术核验在当前浏览器会话中重试均未通过。"""
-    pass
-
-
-class AzureCaptchaError(RuntimeError):
-    """触发 Azure / Arkose / SheerID 人机拼图验证码。"""
     pass
 
 

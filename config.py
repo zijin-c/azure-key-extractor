@@ -386,5 +386,6 @@ AUTO_RESTART_ON_COMPLETE = os.getenv("AUTO_RESTART_ON_COMPLETE", "false").lower(
 
 # ── 网络与代理重试 ─────────────────────────────────────────
 NETWORK_PROXY_RETRIES = int(os.getenv("NETWORK_PROXY_RETRIES", "3"))  # 页面加载卡顿/代理中断/提Key失败时换代理重试的最大次数（默认 3 次，充分发挥代理池冗余）
+CAPTCHA_PROXY_RETRIES = int(os.getenv("CAPTCHA_PROXY_RETRIES", "2"))  # 触发人机验证时换代理重试次数（默认 2 次，连同首次共最多 3 次机会）
 
 

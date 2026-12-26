@@ -1067,7 +1067,9 @@ async def run_pipeline(
             else:
                 max_network_retries = min(int(getattr(config, "NETWORK_PROXY_RETRIES", 3)), max(2, pool_size - 1))
                 max_login_retries = 1
+            max_captcha_retries = max(0, int(getattr(config, "CAPTCHA_PROXY_RETRIES", 2))) if pool_size >= 1 else 0
             verify_retry = 0
+            captcha_retry = 0
             network_retry = 0
             partial_keys = {}
             while True:
@@ -1109,8 +1111,38 @@ async def run_pipeline(
                     err_msg = str(e)
                     err_lower = err_msg.lower()
 
-                    is_captcha_or_sheerid = isinstance(e, (SheerIDVerificationError, AzureCaptchaError))
-                    if is_captcha_or_sheerid:
+                    if isinstance(e, AzureCaptchaError):
+                        if captcha_retry < max_captcha_retries:
+                            captcha_retry += 1
+                            old_proxy = curr_proxy
+                            curr_proxy, _ = await rotator.get_next_proxy()
+                            if pool_size > 1 and curr_proxy == old_proxy:
+                                curr_proxy, _ = await rotator.get_next_proxy()
+                            retry_proxy_info = f"代理: {curr_proxy}" if curr_proxy else "直连"
+                            if pool_size == 1 and old_proxy and curr_proxy == old_proxy:
+                                retry_proxy_info += "（单代理节点新开会话）"
+                            _account_cb(
+                                f"⚠️ [人机验证换代理重试] {e}，已关闭旧浏览器{totp_msg}，"
+                                f"正在切换代理并启动全新浏览器重试 ({captcha_retry}/{max_captcha_retries}，"
+                                f"共最多 {max_captcha_retries + 1} 次机会) | {retry_proxy_info}..."
+                            )
+                            await asyncio.sleep(random.uniform(2.5, 4.0))
+                            continue
+                        if max_captcha_retries > 0:
+                            _account_cb(
+                                f"❌ 触发人机验证，换代理重试 {max_captcha_retries} 次"
+                                f"（共 {max_captcha_retries + 1} 次尝试）后仍未通过: {e}"
+                            )
+                        else:
+                            _account_cb(f"❌ 触发人机验证，当前未配置代理，跳过重试推进后续账号: {e}")
+                        result = KeyResult(
+                            account=account, success=False, totp_secret=saved_totp,
+                            message=f"人机验证未通过: {e}"[:200]
+                        )
+                        _persist_result(result)
+                        break
+
+                    if isinstance(e, SheerIDVerificationError):
                         if verify_retry < max_login_retries:
                             verify_retry += 1
                             curr_proxy, _ = await rotator.get_next_proxy()
